@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import Script from 'next/script'
 import ThemeToggle from '@/components/ThemeToggle'
 import './globals.css'
 import './showcase.css'
@@ -46,6 +47,25 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <Link href="/about/">关于与使用说明</Link>
           </nav>
         </footer>
+        <Script id="google-analytics" strategy="afterInteractive">
+          {`
+            if (window.location.hostname === 'home.laifuyou.com') {
+              const measurementId = 'G-QW4PFJ454Q';
+              window.dataLayer = window.dataLayer || [];
+              window.gtag = function () { window.dataLayer.push(arguments); };
+              window.gtag('js', new Date());
+              window.gtag('config', measurementId, {
+                allow_google_signals: false,
+                allow_ad_personalization_signals: false,
+              });
+
+              const tag = document.createElement('script');
+              tag.async = true;
+              tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurementId;
+              document.head.append(tag);
+            }
+          `}
+        </Script>
       </body>
     </html>
   )
