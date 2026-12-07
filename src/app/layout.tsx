@@ -6,13 +6,47 @@ import ShareNav from './ShareNav'
 import './globals.css'
 import './showcase.css'
 
+const siteUrl = 'https://home.laifuyou.com'
+const siteName = '我的家 · My Lovely Home'
+const defaultTitle = '我的家 · My Lovely Home — 浏览器里的三维小家与居住规划'
+const defaultDescription =
+  '在浏览器里 3D 漫游约 86 ㎡ 三居室与脱敏预埋管线，分享 7.6 ㎡ 双人书房布局、升降桌理线、家庭智能化与全屋有线 Mesh 组网的真实规划与实践。'
+
 export const metadata: Metadata = {
-  metadataBase: new URL('https://home.laifuyou.com'),
-  title: { default: 'My Lovely Home · 我的家', template: '%s · My Lovely Home' },
-  description: '逛逛可以走进的三维小家，阅读家庭办公与娱乐区、家庭智能化和家庭网络的规划与实践。',
+  metadataBase: new URL(siteUrl),
+  title: { default: defaultTitle, template: '%s · My Lovely Home' },
+  description: defaultDescription,
+  keywords: [
+    'My Lovely Home',
+    '三维户型',
+    '3D看房',
+    'Three.js',
+    '小书房布局',
+    '双人升降桌理线',
+    '家庭智能化',
+    '家庭网络',
+    '有线Mesh',
+  ],
+  authors: [{ name: 'JS-banana', url: 'https://github.com/JS-banana/my-lovely-home' }],
+  robots: { index: true, follow: true },
   openGraph: {
-    title: 'My Lovely Home',
-    description: '把日子，慢慢住成家。',
+    type: 'website',
+    locale: 'zh_CN',
+    siteName,
+    url: '/',
+    title: defaultTitle,
+    description: defaultDescription,
+    images: [
+      {
+        url: '/artwork/home-miniature-2026-10-19.webp',
+        alt: 'My Lovely Home 首页全屋微缩插画（AI 氛围示意）',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: defaultTitle,
+    description: defaultDescription,
     images: ['/artwork/home-miniature-2026-10-19.webp'],
   },
 }

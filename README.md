@@ -6,7 +6,7 @@
 
 把日子，慢慢住成家。在浏览器里走进三维小家，看看空间布局、家庭智能化与家庭网络的真实规划。
 
-[在线参观](https://home.laifuyou.com) · [3D 参观](https://home.laifuyou.com/home-3d/) · [设计与规划](https://home.laifuyou.com/#planning)
+[在线参观](https://home.laifuyou.com) · [3D 参观](https://home.laifuyou.com/home-3d/) · [设计与规划](https://home.laifuyou.com/#planning) · [English README](README.en.md)
 
 [![Verify](https://github.com/JS-banana/my-lovely-home/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/JS-banana/my-lovely-home/actions/workflows/verify.yml) [![源码 MIT](https://img.shields.io/badge/%E6%BA%90%E7%A0%81-MIT-blue.svg)](LICENSE)
 

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import Icon from '@/components/Icon'
 import { unified } from 'unified'
@@ -13,11 +14,48 @@ import TopicVisual, { topicCaptions } from './TopicVisual'
 
 type PublicArticle = (typeof publicArticles)[number]
 
-export function articleMetadata({ title, summary, href }: PublicArticle) {
-  return { title, description: summary, alternates: { canonical: href } }
+function articleImage(slug: string) {
+  return slug === 'design'
+    ? {
+        url: '/artwork/study-miniature-2026-10-19.webp',
+        alt: '双人书房微缩插画（AI 氛围示意）',
+      }
+    : {
+        url: '/artwork/home-miniature-2026-10-19.webp',
+        alt: 'My Lovely Home 全屋微缩插画（AI 氛围示意）',
+      }
 }
 
-export default async function Article({ article: { slug } }: { article: PublicArticle }) {
+export function articleMetadata({ slug, title, summary, href }: PublicArticle): Metadata {
+  const image = articleImage(slug)
+  const fullTitle = `${title} · My Lovely Home`
+  return {
+    title,
+    description: summary,
+    alternates: { canonical: href },
+    openGraph: {
+      type: 'article',
+      locale: 'zh_CN',
+      siteName: '我的家 · My Lovely Home',
+      url: href,
+      title: fullTitle,
+      description: summary,
+      images: [image],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: fullTitle,
+      description: summary,
+      images: [image.url],
+    },
+  }
+}
+
+export default async function Article({
+  article: { slug, title: articleTitle, summary, href },
+}: {
+  article: PublicArticle
+}) {
   const text = fs.readFileSync(path.join(process.cwd(), `content/${slug}.md`), 'utf8')
   const processor = unified().use(remarkParse).use(remarkGfm).use(remarkRehype).use(rehypeStringify)
   const mdAst = processor.parse(text)
@@ -72,8 +110,48 @@ export default async function Article({ article: { slug } }: { article: PublicAr
     }
   })
 
+  const canonicalUrl = `https://home.laifuyou.com${href}`
+  const articleJsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Article',
+        headline: articleTitle,
+        description: summary,
+        inLanguage: 'zh-CN',
+        url: canonicalUrl,
+        mainEntityOfPage: canonicalUrl,
+        image: `https://home.laifuyou.com${articleImage(slug).url}`,
+        author: {
+          '@type': 'Person',
+          name: 'JS-banana',
+          url: 'https://github.com/JS-banana/my-lovely-home',
+        },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: '首页', item: 'https://home.laifuyou.com/' },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: '设计与规划',
+            item: 'https://home.laifuyou.com/#planning',
+          },
+          { '@type': 'ListItem', position: 3, name: articleTitle, item: canonicalUrl },
+        ],
+      },
+    ],
+  }
+
   return (
     <article className="share-topic-page" data-topic={slug}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(articleJsonLd).replace(/</g, '\\u003c'),
+        }}
+      />
       <nav className="share-topic-back" aria-label="返回主题目录">
         <Link href="/#planning">
           <Icon name="arrow-left" size={18} />

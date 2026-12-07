@@ -58,6 +58,7 @@ export const templateFiles = [
   '.prettierignore',
   '.gitignore',
   'README.md',
+  'README.en.md',
   'LICENSE',
   'CONTENT-LICENSE.md',
   '.github/workflows/verify.yml',

@@ -1,4 +1,11 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
+
+export const metadata: Metadata = {
+  title: '页面未找到',
+  robots: { index: false, follow: true },
+}
+
 export default function NotFound() {
   return (
     <div className="share-title">
