@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import type * as Three from 'three'
 
-import type { HomeSceneData, ModelObject, ModelView, WalkMotion } from '@/lib/home-model-types'
+import type { HomeSceneData, SceneObject, ModelView, WalkMotion } from '@/lib/home-model-types'
 import { Button } from './ui/button'
 import styles from './HomeModel.module.css'
 import { sceneKeyBlocked } from '@/lib/interaction'
@@ -13,8 +13,8 @@ import { createSurfaceCanvas, createTextileCanvases } from '@/lib/home-scene-pat
 type Props = {
   model: HomeSceneData
   mode: 'home' | 'pipes'
-  visibleObjects: ModelObject[]
-  primaryObjects: ModelObject[]
+  visibleObjects: SceneObject[]
+  primaryObjects: SceneObject[]
   powerTarget?: string
   showPowerSupply: boolean
   showRoutes: boolean
@@ -23,11 +23,13 @@ type Props = {
   furniture: boolean
   structure: boolean
   roomLabels: boolean
+  showNarrowRoomLabels?: boolean
   view: ModelView
   motion: WalkMotion
   onBlocked: (blocked: boolean) => void
   onStructureBase: (base: 'model' | 'loading' | 'scan') => void
-  onSelect: (id: string) => void
+  /** Return false to continue picking through an unhandled hit. */
+  onSelect: (id: string) => void | false
   onRoomChange: (id: string) => void
   onStatus: (status: 'loading' | 'ready' | 'error') => void
 }
@@ -2059,7 +2061,7 @@ export default function HomeModelScene(props: Props) {
         outlet: 'outlet',
         cableDuct: 'gray-pipe',
       }
-      const objectColor = (object: ModelObject) =>
+      const objectColor = (object: SceneObject) =>
         object.kind === 'guide'
           ? 'water-guide'
           : object.signal === 'tv'
@@ -2069,7 +2071,7 @@ export default function HomeModelScene(props: Props) {
               : object.surfaceColor
                 ? `${object.surfaceColor}-pipe`
                 : roleName[object.role]
-      const routeColor = (object: ModelObject) =>
+      const routeColor = (object: SceneObject) =>
         object.surfaceColor
           ? `${object.surfaceColor}-pipe`
           : object.category === 'network' || object.category === 'diagramNetwork'
@@ -2081,15 +2083,15 @@ export default function HomeModelScene(props: Props) {
               : object.category === 'water'
                 ? 'blue-pipe'
                 : objectColor(object)
-      const routeDiameter = (object: ModelObject) => {
+      const routeDiameter = (object: SceneObject) => {
         const route = object.route
         const fallback = object.category === 'water' ? 0.04 : 0.025
         const targetId = route?.to?.object
-        if (object.trace && targetId) {
+        if (object.kind === 'region' && targetId) {
           const target = model.objects.find((item) => item.id === targetId)
           return Math.min(object.displayDiameter ?? fallback, target?.displayDiameter ?? fallback)
         }
-        const reference = route?.references
+        const reference = (route?.references ?? [])
           .map((id) => model.objects.find((item) => item.id === id))
           .find(
             (item) =>
@@ -2810,7 +2812,7 @@ export default function HomeModelScene(props: Props) {
             x < width &&
             y > 0 &&
             y < height &&
-            (width > 560 || relatedRooms.has(room.id))
+            (width > 560 || latest.current.showNarrowRoomLabels || relatedRooms.has(room.id))
           button.style.display = show ? '' : 'none'
           if (!show) continue
           const halfWidth = button.offsetWidth / 2,
@@ -3639,10 +3641,11 @@ export default function HomeModelScene(props: Props) {
         for (const hit of raycaster.intersectObjects(visible, false)) {
           let node: Three.Object3D | null = hit.object
           while (node && !node.userData.selection) node = node.parent
-          if (node?.userData.selection) {
-            latest.current.onSelect(node.userData.selection)
+          if (
+            node?.userData.selection &&
+            latest.current.onSelect(node.userData.selection) !== false
+          )
             break
-          }
         }
       }
       const lost = (event: Event) => {
@@ -3798,6 +3801,7 @@ export default function HomeModelScene(props: Props) {
     props.furniture,
     props.structure,
     props.roomLabels,
+    props.showNarrowRoomLabels,
     props.view,
     props.motion,
   ])

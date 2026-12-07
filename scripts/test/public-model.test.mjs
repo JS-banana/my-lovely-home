@@ -98,3 +98,245 @@ test('public reader rejects unreviewed fields at every level', () => {
     assert.throws(() => validatePublicModel(safe))
   }
 })
+
+const points = [
+  [1, 0, 1],
+  [2, 0, 1],
+]
+const object = (id, category, role, kind, extra = {}) => ({
+  id,
+  label: '示意点位',
+  category,
+  role,
+  kind,
+  rooms: ['study'],
+  path: kind === 'box' ? points.slice(0, 1) : points,
+  source: 'record',
+  evidence: ['PRIVATE_PHOTO'],
+  note: 'PRIVATE_NOTE',
+  ...extra,
+})
+const traced = { source: 'construction', trace: { pixels: ['PRIVATE_PIXELS'] } }
+
+function modelWithPipes() {
+  return {
+    ...model(),
+    sources: {
+      construction: { stage: 'construction' },
+      record: { stage: 'record', url: 'PRIVATE_URL' },
+      onsite: { stage: 'onsite' },
+      design: { stage: 'design' },
+      delivery: { stage: 'delivery' },
+    },
+    objects: [
+      object('R1', 'visible', 'orangePipe', 'region', {
+        ...traced,
+        surfaceColor: 'orange',
+        displayDiameter: 0.025,
+        route: {
+          path: points,
+          rooms: ['study'],
+          to: { object: 'R2', end: 'last', url: 'PRIVATE_URL' },
+          sources: ['PRIVATE_DIAGRAM'],
+          references: ['PRIVATE_REFERENCE'],
+          note: 'PRIVATE_ROUTE',
+        },
+      }),
+      object('R2', 'visible', 'orangePipe', 'region', traced),
+      object('supply', 'visible', 'orangePipe', 'box', traced),
+      object('network', 'network', 'network', 'relationship', {
+        endpointBoxes: ['network-box', 'historical'],
+        endpoints: ['起点', '终点'],
+        signal: 'ethernet',
+      }),
+      object('network-box', 'network', 'network', 'box', { source: 'construction' }),
+      object('duct', 'cabling', 'cableDuct', 'relationship'),
+      object('switch', 'switches', 'switch', 'box', { keyCount: 2, mount: 'wall' }),
+      object('link', 'switches', 'switch', 'relationship', { links: ['switch', 'lamp'] }),
+      object('lamp', 'lighting', 'lighting', 'box', {
+        source: 'onsite',
+        powerEndpoint: true,
+        path: points.slice(1, 2),
+      }),
+      object('socket', 'outlets', 'outlet', 'box', { powerEndpoint: true, outletCount: 2 }),
+      object('water', 'water', 'waterPipe', 'region', traced),
+      object('guide', 'water', 'waterPipe', 'guide', { guide: 'direction' }),
+      object('historical', 'water', 'waterPipe', 'region', {
+        ...traced,
+        historical: { note: 'PRIVATE_HISTORY' },
+      }),
+      object('design', 'diagramNetwork', 'network', 'box', { source: 'design' }),
+      object('delivery', 'lighting', 'lighting', 'box', { source: 'delivery' }),
+    ],
+    powerSupply: { box: 'supply', source: 'PRIVATE_SOURCE', note: 'PRIVATE_NOTE' },
+    observedContinuations: [
+      {
+        objects: ['R1', 'R2'],
+        ends: [1, 0],
+        bridge: false,
+        source: 'PRIVATE_SOURCE',
+        evidence: ['PRIVATE_PHOTO'],
+        note: 'PRIVATE_NOTE',
+      },
+      { objects: ['water', 'historical'], ends: [1, 0] },
+    ],
+  }
+}
+
+test('public pipes retain geometry, functional relationships and shareable referenced nodes with opaque IDs', () => {
+  const safe = projectPublicModel(modelWithPipes())
+  assert.deepEqual(
+    safe.objects.map(({ id }) => id),
+    Array.from({ length: 12 }, (_, index) => `pub-${index + 1}`),
+  )
+  assert.equal(safe.objects[0].surfaceColor, 'orange')
+  assert.equal(safe.objects[0].displayDiameter, 0.025)
+  assert.deepEqual(safe.objects[0].route, {
+    path: points,
+    rooms: ['study'],
+    to: { object: 'pub-2', end: 'last' },
+  })
+  assert.deepEqual(safe.objects[3].endpointBoxes, ['pub-5', null])
+  assert.deepEqual(safe.objects[7].links, ['pub-7', 'pub-9'])
+  assert.deepEqual(safe.powerSupply, { box: 'pub-3' })
+  assert.deepEqual(safe.observedContinuations, [
+    { objects: ['pub-1', 'pub-2'], ends: [1, 0], bridge: false },
+  ])
+  assert.doesNotMatch(
+    JSON.stringify(safe),
+    /PRIVATE|"R1"|"R2"|"(?:evidence|trace|sources?|note|references|historical|activation|panoramas|url)"\s*:/,
+  )
+})
+
+test('references never pull in historical or design objects', () => {
+  const source = modelWithPipes()
+  source.objects.find(({ id }) => id === 'link').links = ['switch', 'delivery']
+  source.objects[0].route.to.object = 'historical'
+  source.powerSupply.box = 'design'
+  const safe = projectPublicModel(source)
+  assert.equal(safe.objects[7].links, undefined)
+  assert.equal(safe.objects[0].route.to, undefined)
+  assert.equal(safe.powerSupply, undefined)
+})
+
+test('public pipe reader rejects unapproved fields at every nesting level', () => {
+  for (const path of [
+    (m) => m,
+    (m) => m.objects[0],
+    (m) => m.objects[0].route,
+    (m) => m.objects[0].route.to,
+    (m) => m.powerSupply,
+    (m) => m.observedContinuations[0],
+  ]) {
+    for (const field of [
+      'evidence',
+      'trace',
+      'source',
+      'sources',
+      'note',
+      'references',
+      'historical',
+      'activation',
+      'panoramas',
+      'url',
+      'futureField',
+    ]) {
+      const safe = projectPublicModel(modelWithPipes())
+      path(safe)[field] = null
+      assert.throws(() => validatePublicModel(safe), new RegExp(`unexpected field ${field}`))
+    }
+  }
+})
+
+test('public pipe reader rejects invalid enums, geometry, text and dangling references', () => {
+  for (const mutate of [
+    (m) => (m.objects[0].id = 'E15-pipe'),
+    (m) => (m.objects[0].category = 'diagramNetwork'),
+    (m) => (m.objects[0].role = 'switch'),
+    (m) => (m.objects[0].kind = 'unknown'),
+    (m) => (m.objects[0].displayDiameter = Infinity),
+    (m) => (m.objects[0].path = [[0, NaN, 0]]),
+    (m) => (m.objects[0].rooms = ['unknown']),
+    (m) => (m.objects[0].label = ['资料', '私人.md'].join('/')),
+    (m) => (m.objects[0].label = '超'.repeat(61)),
+    (m) => (m.objects[0].label = '主路由 192.168.1.1'),
+    (m) => (m.objects[0].label = '联系人 13800138000'),
+    (m) => (m.objects[0].label = '设备 aa:bb:cc:dd:ee:ff'),
+    (m) =>
+      (m.objects[0].route.path = [
+        [1, 0, 1],
+        [2, NaN, 1],
+      ]),
+    (m) => (m.objects[0].route.rooms = ['unknown']),
+    (m) => (m.objects[0].route.to.end = 'middle'),
+    (m) => (m.objects[0].route.to.object = 'missing'),
+    (m) => (m.objects[3].endpointBoxes[0] = 'missing'),
+    (m) => (m.objects[7].links[1] = 'missing'),
+    (m) => (m.objects[8].path = [[4, 0, 4]]),
+    (m) => (m.powerSupply.box = 'pub-1'),
+    (m) => (m.observedContinuations[0].objects[1] = 'missing'),
+    (m) => (m.observedContinuations[0].ends[1] = -1),
+    (m) => (m.observedContinuations[0].bridge = true),
+    (m) => delete m.observedContinuations[0].bridge,
+  ]) {
+    const safe = structuredClone(projectPublicModel(modelWithPipes()))
+    mutate(safe)
+    assert.throws(() => validatePublicModel(safe), /Public model/)
+  }
+})
+
+test('public projection excludes untraced visible objects, unreferenced construction boxes and unused lighting routes', () => {
+  const source = modelWithPipes()
+  source.objects.push(
+    {
+      id: 'visible-untraced',
+      label: '未描点管段',
+      category: 'visible',
+      role: 'orangePipe',
+      kind: 'region',
+      path: [
+        [1, 0.2, 1],
+        [2, 0.2, 1],
+      ],
+      rooms: ['study'],
+      source: 'vr',
+      evidence: [],
+      note: 'PRIVATE_UNTRACED',
+    },
+    {
+      id: 'construction-lamp-unref',
+      label: '施工出线盒',
+      category: 'lighting',
+      role: 'lighting',
+      kind: 'box',
+      path: [[1.5, 2.7, 1.5]],
+      rooms: ['study'],
+      source: 'vr',
+      evidence: ['E99'],
+      note: 'PRIVATE_CONSTRUCTION_LAMP',
+    },
+  )
+  const lamp = source.objects.find(({ id }) => id === 'lamp')
+  lamp.powerEndpoint = true
+  lamp.route = {
+    path: [
+      [0.5, 1.5, 0.5],
+      [2, 2.7, 2],
+    ],
+    sources: ['record'],
+    references: ['R1'],
+    note: 'PRIVATE_LIGHTING_ROUTE',
+  }
+  const safe = projectPublicModel(source)
+  assert.equal(
+    safe.objects.some(({ label }) => label === '未描点管段'),
+    false,
+  )
+  assert.equal(
+    safe.objects.some(({ label }) => label === '施工出线盒'),
+    false,
+  )
+  const exportedLamp = safe.objects.find(({ category }) => category === 'lighting')
+  assert.equal(exportedLamp.route, undefined)
+  assert.equal(exportedLamp.powerEndpoint, undefined)
+})

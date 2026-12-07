@@ -58,7 +58,7 @@ export default function ThemeToggle() {
   }
 
   const label = mode === 'system' ? '跟随系统' : mode === 'light' ? '浅色' : '深色'
-  const icon = !mounted ? 'sun' : mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'eye'
+  const icon = !mounted ? 'sun' : mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'contrast'
 
   return (
     <IconButton

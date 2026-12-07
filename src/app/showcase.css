@@ -1,49 +1,48 @@
-.share-header,
-.share-footer {
-  position: relative;
+body {
+  --share-tour-header: 64px;
+  --share-frame: 1280px;
+  --share-gutter: var(--space-6);
+}
+.share-header .topbar-inner {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
-  max-width: 1280px;
-  margin: auto;
-  padding: var(--space-6);
+  min-height: calc(var(--share-tour-header) - 2px);
+  max-width: var(--share-frame);
+  padding-inline: var(--share-gutter);
+  gap: var(--space-2);
 }
-.share-header {
-  border-bottom: 1px solid var(--line);
+.share-header .brand {
+  height: auto;
 }
-.share-brand {
-  color: var(--ink);
-  text-decoration: none;
-  font-family: var(--font-display);
-  font-size: var(--fs-h3);
-  font-weight: 700;
-}
-.share-brand span {
+.share-header .brand-sub {
   display: block;
-  font: var(--fs-meta)/1.6 var(--font-sans);
-  color: var(--ink-2);
 }
-.share-header nav,
-.share-footer nav,
+.share-header .brand-mark,
+.share-footer .brand-mark {
+  border-radius: var(--radius);
+}
+.share-header .share-nav {
+  flex: 0 0 auto;
+  align-self: center;
+  overflow: visible;
+  padding: 0;
+}
+.share-header .share-github {
+  flex: 0 0 44px;
+  width: 44px;
+  padding: 0;
+}
 .share-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-4);
 }
-.share-header nav a,
-.share-footer a {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  color: var(--ink-2);
-}
 .share-main {
   position: relative;
-  max-width: 1280px;
+  max-width: var(--share-frame);
   margin: auto;
-  padding: var(--space-8) var(--space-6);
+  padding: var(--space-8) var(--share-gutter);
   min-height: 70vh;
 }
 .share-hero {
@@ -100,6 +99,7 @@
 .share-intro {
   padding: var(--space-6) 0 var(--space-6);
   border-top: 1px solid var(--line);
+  scroll-margin-top: calc(var(--share-tour-header) + var(--space-4));
 }
 .share-topics {
   display: grid;
@@ -111,14 +111,31 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  border: 1px solid var(--line-strong);
+  border: 2px solid var(--edge);
   border-radius: var(--radius-lg);
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
   text-decoration: none;
+  transition:
+    transform 150ms ease,
+    box-shadow 150ms ease,
+    border-color 150ms ease;
 }
 .share-topic-card:hover,
 .share-topic-card:focus-visible {
   border-color: var(--accent);
+}
+.share-topic-card:hover {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--edge);
+}
+@media (prefers-reduced-motion: reduce) {
+  .share-topic-card {
+    transition: none;
+  }
+  .share-topic-card:hover {
+    transform: none;
+  }
 }
 .share-topic-card-body {
   display: flex;
@@ -189,11 +206,8 @@
   margin-bottom: var(--space-2);
 }
 .share-network-visual {
-  position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  justify-items: center;
-  gap: var(--space-1);
+  place-items: center;
   padding: var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
@@ -202,6 +216,7 @@
 .share-network-visual > svg {
   width: 100%;
   height: 100%;
+  min-height: 0;
 }
 .share-network-visual rect {
   fill: var(--surface);
@@ -211,46 +226,47 @@
 .share-network-visual .share-network-router {
   fill: var(--accent-soft);
 }
-.share-network-visual .share-network-label {
-  stroke: none;
+.share-network-visual .share-network-reserved {
+  stroke-dasharray: 4 3;
 }
-.share-network-path {
+.share-network-path,
+.share-network-fiber,
+.share-network-direct {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 2;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.share-network-fiber {
+  stroke: var(--ink-2);
+  stroke-dasharray: 1 5;
+}
+.share-network-direct {
+  stroke: var(--accent-ink);
+  stroke-dasharray: 6 5;
 }
 .share-network-visual circle {
   fill: var(--accent);
 }
 .share-network-visual text {
   fill: var(--ink);
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 600;
   text-anchor: middle;
   dominant-baseline: middle;
 }
-.share-network-visual .share-network-wire-label {
-  fill: var(--accent-ink);
-  font-size: 19px;
-}
-.share-network-key {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  color: var(--accent-ink);
-  font-size: var(--fs-label);
+.share-network-legend text {
+  fill: var(--ink-2);
+  font-size: 13px;
+  text-anchor: start;
 }
 .share-title {
   margin-bottom: var(--space-6);
 }
-.share-title p,
-.share-note {
+.share-title p {
   color: var(--ink-2);
   margin-top: var(--space-3);
-}
-.share-reading {
-  max-width: 46rem;
-  margin: var(--space-6) auto;
 }
 .share-topic-page {
   max-width: 68rem;
@@ -310,10 +326,282 @@
 .share-topic-figure .scene-card {
   padding: var(--space-3);
 }
+.share-blueprint,
 .share-equipment,
 .share-topic-notes,
 .share-related {
   border-top: 1px solid var(--line);
+}
+.share-blueprint {
+  padding-block: var(--space-5) var(--space-7);
+}
+.share-blueprint-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.share-blueprint-intro h2 {
+  font-size: var(--fs-h2);
+  font-family: var(--font-display);
+}
+.share-blueprint-intro p {
+  color: var(--ink-2);
+  font-size: var(--fs-ui);
+}
+.share-blueprint-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+.share-blueprint-stack {
+  display: grid;
+  gap: var(--space-5);
+}
+.share-blueprint-card {
+  border: 2px solid var(--edge);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.share-blueprint-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.share-blueprint-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--sun);
+  color: var(--sun-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+.share-blueprint-head h3 {
+  font-size: var(--fs-ui);
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--ink);
+}
+.share-blueprint-canvas {
+  padding: var(--space-3);
+  background-color: var(--paper);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: 16px 16px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.share-blueprint-canvas:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.share-blueprint-canvas > svg {
+  display: block;
+  width: 100%;
+  min-width: 390px;
+  height: auto;
+}
+.share-blueprint-wide > svg {
+  min-width: 680px;
+}
+.share-blueprint-canvas text {
+  fill: var(--ink);
+  font-family: var(--font-sans);
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+.share-blueprint-canvas .bp-left {
+  text-anchor: start;
+}
+.share-blueprint-canvas .bp-bold {
+  font-weight: 700;
+}
+.share-blueprint-canvas .bp-text-md {
+  font-size: 14px;
+}
+.share-blueprint-canvas .bp-text-sm {
+  font-size: 13px;
+}
+.share-blueprint-canvas .bp-text-xs {
+  font-size: 11.5px;
+}
+.share-blueprint-canvas .bp-muted {
+  fill: var(--ink-2);
+}
+.share-blueprint-canvas .bp-accent {
+  fill: var(--accent-ink);
+}
+.share-blueprint-canvas .bp-brass {
+  fill: var(--brass);
+}
+.share-blueprint-canvas .bp-ok {
+  fill: var(--ok);
+}
+.share-blueprint-canvas .bp-warn {
+  fill: var(--warn);
+}
+.share-blueprint-canvas .bp-risk {
+  fill: var(--risk);
+}
+.share-blueprint-canvas .bp-room {
+  fill: var(--surface);
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+.share-blueprint-canvas .bp-node {
+  fill: var(--surface);
+  stroke: var(--edge);
+  stroke-width: 1.6;
+}
+.share-blueprint-canvas .bp-zone-sun {
+  fill: color-mix(in srgb, var(--sun) 26%, var(--surface));
+  stroke: var(--edge);
+  stroke-width: 1.8;
+}
+.share-blueprint-canvas .bp-zone-mint {
+  fill: color-mix(in srgb, var(--mint) 65%, var(--surface));
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.share-blueprint-canvas .bp-zone-clay {
+  fill: color-mix(in srgb, var(--clay) 45%, var(--surface));
+  stroke: var(--brass);
+  stroke-width: 1.5;
+}
+.share-blueprint-canvas .bp-zone-soft {
+  fill: var(--surface-2);
+  stroke: var(--line-strong);
+  stroke-width: 1.4;
+}
+.share-blueprint-canvas .bp-zone-dashed {
+  fill: color-mix(in srgb, var(--surface) 88%, transparent);
+  stroke: var(--brass);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.share-blueprint-canvas .bp-chip {
+  fill: var(--paper);
+  stroke: var(--line-strong);
+  stroke-width: 1.2;
+}
+.share-blueprint-canvas .bp-surface-pill {
+  fill: var(--surface);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.share-blueprint-canvas .bp-badge-sun {
+  fill: var(--sun);
+  stroke: var(--edge);
+  stroke-width: 1.4;
+}
+.share-blueprint-canvas .bp-badge-sun + text {
+  fill: var(--sun-ink);
+}
+.share-blueprint-canvas .bp-badge-risk {
+  fill: var(--risk-soft);
+  stroke: var(--risk);
+  stroke-width: 1.2;
+}
+.share-blueprint-canvas .bp-window {
+  fill: none;
+  stroke: var(--teal);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.share-blueprint-canvas .bp-door-arc {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 3;
+}
+.share-blueprint-canvas .bp-sep {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.share-blueprint-canvas .bp-line-ink {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+.share-blueprint-canvas .bp-line-olive {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.share-blueprint-canvas .bp-dash-olive {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  stroke-dasharray: 6 4;
+}
+.share-blueprint-canvas .bp-line-brass {
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 1.8;
+}
+.share-blueprint-canvas .bp-dash-brass {
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 1.8;
+  stroke-dasharray: 6 4;
+}
+.share-blueprint-canvas .bp-marker-ink {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.share-blueprint-canvas .bp-marker-olive {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.share-blueprint-canvas .bp-marker-brass {
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.share-blueprint-canvas .bp-limit-line {
+  stroke: var(--risk);
+  stroke-width: 1.8;
+  stroke-dasharray: 5 4;
+}
+.share-blueprint-canvas .bp-bar-track {
+  fill: var(--surface-2);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.share-blueprint-canvas .bp-bar-ok {
+  fill: color-mix(in srgb, var(--ok) 42%, var(--surface));
+  stroke: var(--ok);
+  stroke-width: 1.4;
+}
+.share-blueprint-canvas .bp-bar-warn {
+  fill: color-mix(in srgb, var(--sun) 70%, var(--surface));
+  stroke: var(--warn);
+  stroke-width: 1.4;
+}
+.share-blueprint-canvas .bp-bar-risk {
+  fill: color-mix(in srgb, var(--risk) 34%, var(--surface));
+  stroke: var(--risk);
+  stroke-width: 1.4;
 }
 .share-equipment,
 .share-topic-notes {
@@ -353,6 +641,16 @@
   grid-template-columns: minmax(10rem, 1fr) minmax(0, 42rem);
   gap: var(--space-7);
 }
+.share-equipment,
+.share-topic-notes,
+.share-topic-notes .prose > h3 {
+  scroll-margin-top: calc(var(--share-tour-header) + var(--space-4));
+}
+.share-topic-index {
+  position: sticky;
+  top: 96px;
+  align-self: start;
+}
 .share-topic-index h2 {
   font-size: var(--fs-h3);
 }
@@ -372,6 +670,13 @@
 }
 .share-topic-notes .prose > h3:first-child {
   margin-top: 0;
+}
+.share-topic-notes .table-scroll table {
+  min-width: 32rem;
+}
+.share-topic-notes .prose blockquote {
+  border-color: var(--sun);
+  background: color-mix(in srgb, var(--surface) 92%, var(--sun));
 }
 .share-related {
   display: grid;
@@ -397,16 +702,27 @@
   flex-shrink: 0;
   color: var(--accent-ink);
 }
-.share-note a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
-}
 .share-footer {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  max-width: var(--share-frame);
+  margin-inline: auto;
+  padding: var(--space-6) var(--share-gutter);
   border-top: 1px solid var(--line);
   color: var(--ink-2);
+  text-align: center;
+  font-size: var(--fs-meta);
+}
+.share-footer .brand-mark {
+  width: 30px;
+  height: 30px;
+  margin-bottom: var(--space-1);
+}
+.share-footer p:first-of-type {
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-weight: 700;
 }
 @media (min-width: 701px) and (max-width: 960px) {
   .share-topics {
@@ -423,31 +739,25 @@
   }
 }
 @media (max-width: 700px) {
-  .share-header {
-    flex-wrap: wrap;
-    gap: 0 var(--space-2);
-    padding: var(--space-2) var(--space-4);
-  }
-  .share-brand {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    font-size: var(--fs-ui);
-  }
-  .share-brand span {
-    display: none;
-  }
-  .share-header nav {
-    gap: var(--space-2);
-    font-size: var(--fs-meta);
-  }
-  .share-footer {
-    align-items: flex-start;
-    flex-direction: column;
-    padding: var(--space-4);
+  body {
+    --share-gutter: var(--space-4);
   }
   .share-main {
-    padding: var(--space-6) var(--space-4);
+    padding-block: var(--space-6);
+  }
+  .share-header .topbar-inner {
+    padding-inline: var(--space-2);
+    gap: var(--space-1);
+  }
+  .share-header .brand {
+    gap: var(--space-2);
+  }
+  .share-header .brand-sub {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .share-header .share-nav {
+    gap: 2px;
   }
   .share-hero {
     grid-template-columns: 1fr;
@@ -455,6 +765,7 @@
     padding-top: 0;
   }
   .share-topics,
+  .share-blueprint-grid,
   .share-topic-overview,
   .share-topic-notes,
   .share-related {
@@ -468,49 +779,30 @@
     border-top: 1px solid var(--line);
     padding-top: var(--space-4);
   }
+  .share-topic-index {
+    position: static;
+  }
   .share-related > a + a {
     border-top: 1px solid var(--line);
   }
 }
-
-body:has(.share-tour) {
-  --share-tour-header: 64px;
-}
-body:has(.share-tour) .share-header {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  min-height: var(--share-tour-header);
-  max-width: none;
-  padding: var(--space-2) var(--space-4);
-  gap: 0 var(--space-2);
-}
-body:has(.share-tour) .share-brand {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  font-size: var(--fs-ui);
-}
-body:has(.share-tour) .share-brand span {
-  display: none;
-}
-body:has(.share-tour) .share-header nav {
-  width: auto;
-  gap: var(--space-2);
-  font-size: var(--fs-meta);
+@media (max-width: 360px) {
+  body {
+    --share-tour-header: 104px;
+  }
+  .share-header .topbar-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: var(--space-1);
+  }
+  .share-header .share-nav {
+    align-self: stretch;
+  }
 }
 .share-main:has(> .share-tour) {
   max-width: none;
   padding: 0;
-}
-.share-tour .share-note {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding-inline: var(--space-4);
-  font-size: var(--fs-meta);
-}
-.share-note a {
-  margin-inline-start: var(--space-2);
 }
 
 .share-title h1 {

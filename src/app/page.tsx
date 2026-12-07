@@ -14,7 +14,7 @@ export default function Home() {
           <h1>
             把日子，
             <br />
-            慢慢住成家。
+            慢慢<span className="home-title-highlight">住成家。</span>
           </h1>
           <p>走进三维小家，看看我们怎么布置空间、安排灯光，以及让家庭网络服务日常生活。</p>
           <div className="share-actions">

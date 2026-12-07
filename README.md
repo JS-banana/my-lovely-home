@@ -1,6 +1,6 @@
 # My Lovely Home
 
-把自己的家搬到浏览器中。使用 Three.js 绘制房间、墙体、家具与材质，支持全屋浏览和室内参观。网站也分享空间设计、家庭智能化和家庭网络的规划思路与实践。在线体验见 [home.laifuyou.com](https://home.laifuyou.com)。
+在浏览器里参观这个家。「看空间」支持全屋浏览和室内漫游，「看管线」可以按类别查看脱敏后的预埋几何和功能点位。三个专题记录家庭办公与娱乐区、家庭智能化和家庭网络的规划与实践。在线体验见 [home.laifuyou.com](https://home.laifuyou.com)。
 
 ## 本地运行
 
@@ -18,7 +18,7 @@ pnpm verify
 
 - `src/components/HomeModelScene.tsx`：共享 Three.js 绘制、家具几何、镜头与交互。
 - `src/components/PublicHomeModel.tsx`：参观操作。
-- `content/home.json`：经过字段白名单筛选的几何数据；修改后须通过严格校验。
+- `content/home.json` 保存通过字段白名单校验的空间及管线几何，包括房间、端点与相关对象的引用。施工证据、原像素描点、私人备注、来源和历史图面留在私用仓。
 - `content/design.md`、`content/smart-home.md`、`content/network.md`：三篇精选公开稿。
 - `scripts/check-public.mjs`：检查数据字段、资源及静态产物。
 - `scripts/smoke-public.mjs`：发布后以真实 HTTP 检查页面、资源、404 与缓存；Deploy 工作流会核对响应与本次构建产物一致。

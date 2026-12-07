@@ -5,13 +5,15 @@ import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const pages = ['/', '/home-3d/', '/design/', '/design/smart-home/', '/design/network/', '/about/']
+const pages = ['/', '/home-3d/', '/design/', '/design/smart-home/', '/design/network/']
 const mutableFiles = [
   ...pages.map((page) => `${page}index.txt`),
   '/artwork/home-miniature-2026-10-19.webp',
   '/artwork/study-miniature-2026-10-19.webp',
+  '/icon.svg',
 ]
 const missingRoutes = [
+  '/about/',
   '/__public-smoke-missing-route__/',
   '/design/__public-smoke-missing-topic__/',
   '/household/',
@@ -48,7 +50,14 @@ function checkMutableCache(response, route) {
   )
 }
 
-/** Real HTTP checks; no browser, local build or network mocking is assumed. */
+function checkNoStorePrivateCache(response, route) {
+  const cache = cacheDirectives(response)
+  assert(!cache.has('immutable'), `${route}: unhashed static asset must not be immutable`)
+  assert(
+    cache.has('private') && cache.has('no-store'),
+    `${route}: fixed-URL asset must use private, no-store`,
+  )
+}
 export async function smokePublic(origin, { artifactDirectory, timeoutMs = 10000 } = {}) {
   const base = new URL(origin)
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)
@@ -111,19 +120,15 @@ export async function smokePublic(origin, { artifactDirectory, timeoutMs = 10000
   )
   for (const route of mutableFiles) {
     const { response } = await request(route, 200)
-    checkMutableCache(response, route)
-    if (route.endsWith('.txt'))
-      assert.match(
-        response.headers.get('content-type') ?? '',
-        /^text\/plain\b/i,
-        `${route}: expected RSC text`,
-      )
-    else
-      assert.match(
-        response.headers.get('content-type') ?? '',
-        /^image\/webp\b/i,
-        `${route}: expected artwork`,
-      )
+    if (route === '/icon.svg' || route.startsWith('/artwork/'))
+      checkNoStorePrivateCache(response, route)
+    else checkMutableCache(response, route)
+    const type = route.endsWith('.txt')
+      ? /^text\/plain\b/i
+      : route.endsWith('.svg')
+        ? /^image\/svg\+xml\b/i
+        : /^image\/webp\b/i
+    assert.match(response.headers.get('content-type') ?? '', type, `${route}: incorrect MIME type`)
   }
   for (const route of missingRoutes) {
     const { response } = await request(route, 404)

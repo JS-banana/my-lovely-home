@@ -215,16 +215,26 @@ export type HomeModelData = {
   }[]
 }
 
+export type SceneObject = Omit<
+  ModelObject,
+  'source' | 'evidence' | 'note' | 'activation' | 'historical' | 'route'
+> & {
+  route?: Pick<NonNullable<ModelObject['route']>, 'path' | 'rooms' | 'to'> & {
+    references?: string[]
+  }
+}
+
 /** Geometry consumed by the shared renderer; documentary fields stay with the private reader. */
 export type HomeSceneData = Pick<
   HomeModelData,
-  | 'extent'
-  | 'referenceHeight'
-  | 'objects'
-  | 'powerSupply'
-  | 'constructionRegistration'
-  | 'observedContinuations'
+  'extent' | 'referenceHeight' | 'constructionRegistration'
 > & {
+  objects: SceneObject[]
+  powerSupply?: Pick<NonNullable<HomeModelData['powerSupply']>, 'box'>
+  observedContinuations?: Pick<
+    NonNullable<HomeModelData['observedContinuations']>[number],
+    'objects' | 'ends' | 'bridge'
+  >[]
   rooms: (Pick<ModelRoom, 'id' | 'name' | 'polygon' | 'label' | 'surface' | 'finish'> & {
     wallFinish?: { material: 'tile' }
   })[]

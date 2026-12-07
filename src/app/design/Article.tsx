@@ -4,9 +4,11 @@ import Link from 'next/link'
 import Icon from '@/components/Icon'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
+import remarkGfm from 'remark-gfm'
 import remarkRehype from 'remark-rehype'
 import rehypeStringify from 'rehype-stringify'
 import { publicArticles } from '../../../scripts/lib/public-files.mjs'
+import TopicBlueprint from './TopicBlueprint'
 import TopicVisual, { topicCaptions } from './TopicVisual'
 
 type PublicArticle = (typeof publicArticles)[number]
@@ -17,8 +19,17 @@ export function articleMetadata({ title, summary, href }: PublicArticle) {
 
 export default async function Article({ article: { slug } }: { article: PublicArticle }) {
   const text = fs.readFileSync(path.join(process.cwd(), `content/${slug}.md`), 'utf8')
-  const processor = unified().use(remarkParse).use(remarkRehype).use(rehypeStringify)
-  const tree = await processor.run(processor.parse(text))
+  const processor = unified().use(remarkParse).use(remarkGfm).use(remarkRehype).use(rehypeStringify)
+  const mdAst = processor.parse(text)
+  const checkMd = (node: { type: string; children?: unknown[] }) => {
+    if (['link', 'linkReference', 'image', 'imageReference', 'html'].includes(node.type)) {
+      throw new Error(`Public topic must not contain ${node.type}: ${slug}`)
+    }
+    for (const child of (node.children ?? []) as { type: string; children?: unknown[] }[])
+      checkMd(child)
+  }
+  checkMd(mdAst)
+  const tree = await processor.run(mdAst)
   const [title, lead, ...body] = tree.children.filter((node) => node.type === 'element')
   if (title?.tagName !== 'h1' || lead?.tagName !== 'p') {
     throw new Error(`Public topic requires a title and a lead paragraph: ${slug}`)
@@ -44,6 +55,22 @@ export default async function Article({ article: { slug } }: { article: PublicAr
       node.properties.id = id
       return { id, title: headingText(node) }
     })
+  let currentSection = ''
+  const notes = body.map((node) => {
+    if (node.tagName === 'h3') currentSection = headingText(node)
+    if (node.tagName !== 'table') return node
+    return {
+      type: 'element' as const,
+      tagName: 'div',
+      properties: {
+        className: ['table-scroll'],
+        tabIndex: 0,
+        role: 'region',
+        ariaLabel: currentSection ? `${currentSection}表格` : '表格',
+      },
+      children: [node],
+    }
+  })
 
   return (
     <article className="share-topic-page" data-topic={slug}>
@@ -60,34 +87,36 @@ export default async function Article({ article: { slug } }: { article: PublicAr
             dangerouslySetInnerHTML={{ __html: render([title, lead]) }}
           />
           <nav className="share-jump" aria-label="专题分区">
+            <a href="#blueprint">
+              <Icon name="graph" size={18} /> 核心思路图
+            </a>
+            <a href="#notes">
+              <Icon name="book" size={18} /> 要点补充
+            </a>
             {equipment.length > 0 && (
               <a href="#equipment">
                 <Icon name="layers" size={18} /> 设备与用途
               </a>
             )}
-            <a href="#notes">
-              <Icon name="book" size={18} /> 规划笔记
-            </a>
           </nav>
         </div>
         <figure className="share-topic-figure">
           <div className="share-topic-media" data-topic={slug}>
-            <TopicVisual topic={slug} />
+            <TopicVisual topic={slug} priority />
           </div>
           {slug !== 'design' && <figcaption>{topicCaptions[slug]}</figcaption>}
         </figure>
       </div>
-      {equipment.length > 0 && (
-        <section
-          id="equipment"
-          aria-label="设备与用途"
-          className="share-equipment prose"
-          dangerouslySetInnerHTML={{ __html: render(equipment) }}
-        />
-      )}
+      <section className="share-blueprint" id="blueprint" aria-labelledby="blueprint-title">
+        <div className="share-blueprint-intro">
+          <h2 id="blueprint-title">核心思路图</h2>
+          <p>先用图看清分区、层级与取舍，下文文字仅作要点补充。</p>
+        </div>
+        <TopicBlueprint topic={slug} />
+      </section>
       <section className="share-topic-notes" id="notes" aria-labelledby="notes-title">
         <div className="share-topic-index">
-          <h2 id="notes-title">规划笔记</h2>
+          <h2 id="notes-title">要点补充</h2>
           <nav aria-label="本篇目录">
             <ul>
               {chapters.map(({ id, title }) => (
@@ -98,8 +127,16 @@ export default async function Article({ article: { slug } }: { article: PublicAr
             </ul>
           </nav>
         </div>
-        <div className="prose" dangerouslySetInnerHTML={{ __html: render(body) }} />
+        <div className="prose" dangerouslySetInnerHTML={{ __html: render(notes) }} />
       </section>
+      {equipment.length > 0 && (
+        <section
+          id="equipment"
+          aria-label="设备与用途"
+          className="share-equipment prose"
+          dangerouslySetInnerHTML={{ __html: render(equipment) }}
+        />
+      )}
       <nav className="share-related" aria-label="更多设计与规划">
         {publicArticles
           .filter((article) => article.slug !== slug)
