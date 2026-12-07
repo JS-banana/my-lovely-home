@@ -1,32 +1,48 @@
-# My Lovely Home
+<div align="center">
 
-在浏览器里参观这个家。「看空间」支持全屋浏览和室内漫游，「看管线」可以按类别查看脱敏后的预埋几何和功能点位。三个专题记录家庭办公与娱乐区、家庭智能化和家庭网络的规划与实践。在线体验见 [home.laifuyou.com](https://home.laifuyou.com)。
+<img src="src/app/icon.svg" alt="" width="48" height="48" />
+
+# 我的家 · My Lovely Home
+
+把日子，慢慢住成家。在浏览器里走进三维小家，看看空间布局、家庭智能化与家庭网络的真实规划。
+
+[在线参观](https://home.laifuyou.com) · [3D 参观](https://home.laifuyou.com/home-3d/) · [设计与规划](https://home.laifuyou.com/#planning)
+
+[![Verify](https://github.com/JS-banana/my-lovely-home/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/JS-banana/my-lovely-home/actions/workflows/verify.yml) [![源码 MIT](https://img.shields.io/badge/%E6%BA%90%E7%A0%81-MIT-blue.svg)](LICENSE)
+
+</div>
+
+![My Lovely Home 首页全屋微缩插画（AI 氛围示意）：展示客厅、餐厨、主卧、次卧、书房与阳台的整体空间布局](public/artwork/home-miniature-2026-10-19.webp)
+
+## 站点亮点
+
+- **走进三维小家**：支持全屋总览、俯视和单房间聚焦，可切换家具与房间标签，也可以进入房间第一人称漫游（支持拖动转头、点击落脚及 `WASD` / 方向键移动）。
+- **按类查看预埋管线**：在 3D 参观页切换到「看管线」，按弱电网络、开关灯控、插座供电与给排水筛选查看脱敏后的管线与功能点位。
+- **图解三个生活专题**：[家庭办公与娱乐区](https://home.laifuyou.com/design/)、[家庭智能化](https://home.laifuyou.com/design/smart-home/)与[家庭网络](https://home.laifuyou.com/design/network/)均配有 SVG 核心思路图、要点笔记及分阶段设备清单。
+- **轻巧静态、浅深主题**：基于 Next.js 静态导出与 Three.js 构建，支持浅色 / 深色主题切换，无需后端即可直接访问。
 
 ## 本地运行
 
-使用 Node.js 22.23.1 与 pnpm 11.17.0：
+需要 Node.js 22.23.1 与 pnpm 11.17.0。在仓库根目录运行以下命令启动本地预览：
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
-pnpm verify
 ```
 
-构建结果在 `out/`，可由 Nginx 等静态服务器托管。不存在的路径应返回 404，不回退到首页。
+打开 [http://localhost:5181](http://localhost:5181) 即可参观；运行 `pnpm verify` 可完成全量校验并输出静态站点到 `out/`。
 
-## 实现入口
+## 项目结构
 
-- `src/components/HomeModelScene.tsx`：共享 Three.js 绘制、家具几何、镜头与交互。
-- `src/components/PublicHomeModel.tsx`：参观操作。
-- `content/home.json` 保存通过字段白名单校验的空间及管线几何，包括房间、端点与相关对象的引用。施工证据、原像素描点、私人备注、来源和历史图面留在私用仓。
-- `content/design.md`、`content/smart-home.md`、`content/network.md`：三篇精选公开稿。
-- `scripts/check-public.mjs`：检查数据字段、资源及静态产物。
-- `scripts/smoke-public.mjs`：发布后以真实 HTTP 检查页面、资源、404 与缓存；Deploy 工作流会核对响应与本次构建产物一致。
+| 目录 | 职责 |
+| :--- | :--- |
+| [src/app](src/app/) | 首页、3D 参观页、三个专题页与 SVG 核心思路图 |
+| [src/components](src/components/) | Three.js 场景绘制、3D 参观控制与基础界面组件 |
+| [content](content/) | 脱敏后的三维户型数据与三篇公开专题正文 |
+| [scripts](scripts/) | 公开边界校验与发布后 HTTP 检查脚本 |
 
-本仓库由私有主仓单向生成，有独立历史，不含私人材料或私有仓 Git 历史。上游维护者先在主仓修改，再重新导出、验证和发布。欢迎通过 issue 交流；外部代码贡献会先在主仓整合，再同步到此处。普通使用者可以直接 fork 本仓库独立修改。
+## 反馈与许可
 
-## 许可与限制
+欢迎在 [Issues](https://github.com/JS-banana/my-lovely-home/issues) 交流空间布局、智能家居、家庭网络或 3D 实现；本仓库由私有主仓单向导出，想套用到自己家可直接 fork 后替换 `content/` 与 `public/artwork/`。
 
-源代码采用 [MIT](LICENSE)。`content/` 和 `public/artwork/` 的展示内容另见 [CONTENT-LICENSE.md](CONTENT-LICENSE.md)，不包含在 MIT 授权中。
-
-模型是近似表达，不作为施工或测量依据。插画是 AI 氛围示意，非现场照片。使用的第三方依赖仍遵循各自许可证；本项目未重新授权它们。
+源码采用 [MIT](LICENSE) 许可证；`content/` 和 `public/artwork/` 的家庭展示内容另见 [CONTENT-LICENSE.md](CONTENT-LICENSE.md)。模型与管线为近似示意，插画为 AI 氛围示意，均不作施工、测量或现场依据。
