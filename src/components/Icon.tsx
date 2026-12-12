@@ -16,9 +16,9 @@ export function HomeMark() {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M2 13 12 3l11 5-10 10Z" fill="var(--accent)" />
-      <path d="M2 15 12 20v14L2 29Z" fill="var(--accent-2)" />
-      <path d="M14 19 24.5 9 34 14v14L14 35Z" fill="var(--accent)" />
+      <path d="M2 13 12 3l11 5-10 10Z" fill="var(--ink)" />
+      <path d="M2 15 12 20v14L2 29Z" fill="var(--ink-2)" />
+      <path d="M14 19 24.5 9 34 14v14L14 35Z" fill="var(--ink)" />
       <path d="M18 22 23 20v11.9L18 33.6Z" fill="var(--surface)" />
       <path d="M26 19 31 17v5L26 24Z" fill="var(--sun)" />
     </svg>
@@ -26,6 +26,9 @@ export function HomeMark() {
 }
 
 const PATHS: Record<string, string> = {
+  wallet:
+    'M19 8V4L5 6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2H3m18 4h-4a2 2 0 0 0 0 4h4',
+  archive: 'M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
   sofa: 'M5 11V7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v4M4 18v2m16-2v2M3.8 10A2.2 2.2 0 0 0 2 12.2V16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3.8a2.2 2.2 0 1 0-4.4 0V14H6.4v-1.8A2.2 2.2 0 0 0 3.8 10Z',
   expand: 'M4 9V4h5M15 4h5v5M4 15v5h5m6 0h5v-5',
   plus: 'M5 12h14M12 5v14',

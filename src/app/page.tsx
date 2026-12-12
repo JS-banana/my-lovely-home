@@ -30,7 +30,7 @@ export default function Home() {
           <h1>
             把日子，
             <br />
-            慢慢<span>住成家。</span>
+            慢慢<span className="home-title-highlight">住成家。</span>
           </h1>
           <p>两个人的书房怎么布置？灯光和网络怎么安排？进屋看看我们家的做法。</p>
           <div className="share-actions">
