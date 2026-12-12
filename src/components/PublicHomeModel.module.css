@@ -1,320 +1,541 @@
-.publicRoot .publicViewport {
+.publicRoot {
+  --inset: clamp(12px, 2vw, 32px);
+  --hover: color-mix(in srgb, var(--surface-2) 68%, var(--surface));
+}
+.publicViewport {
   position: relative;
-  inset: auto;
-  z-index: 0;
-  height: max(min(300px, 50dvh), calc(100dvh - var(--share-tour-header) - 120px));
-  border-bottom: 1px solid var(--line);
+  isolation: isolate;
+  height: max(min(300px, 50dvh), calc(100dvh - var(--share-tour-header) - 116px));
 }
-
-.stage {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background: var(--model-background);
+.publicRoot[data-clean='true'] :is(.modeSwitch, .rail, .controls, .stage button) {
+  visibility: hidden;
+  pointer-events: none;
 }
-
-.controls {
-  max-width: var(--share-frame);
-  margin-inline: auto;
-  padding: var(--space-3) var(--share-gutter);
-}
-
+.modeSwitch,
+.rail,
+.clean,
+.roomControls,
+.pipeControls,
+.selection,
+.walkPad,
 .blocked,
-.loading,
-.error {
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  box-shadow: var(--shadow-sm);
-  color: var(--ink-2);
+.error,
+.loading {
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
 }
-
-.controlPanel {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+.modeSwitch,
+.rail,
+.clean,
+.selection,
+.walkPad,
+.blocked,
+.error,
+.loading {
+  position: absolute;
+  z-index: 1;
 }
-
 .modeSwitch,
 .viewModes,
-.roomActions,
 .displayOptions,
+.roomControls,
+.pipeControls,
 .filters {
   display: flex;
   align-items: center;
   gap: var(--space-1);
 }
-
+.modeSwitch,
+.rail {
+  padding: var(--space-1);
+}
 .modeSwitch {
-  padding-inline-end: var(--space-2);
-  border-inline-end: 1px solid var(--line-strong);
+  top: var(--space-4);
+  left: 50%;
+  transform: translateX(-50%);
 }
-
-.controlPanel button,
-.roomPicker,
-.checkOption {
-  min-height: 44px;
-  padding: 0 var(--space-2);
+.publicRoot :where(button:not(.stage button)) {
+  border: 0;
+  font-weight: 500;
   white-space: nowrap;
-  font-size: var(--fs-meta);
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
 }
-
-.filters {
-  min-width: 0;
-  max-width: 100%;
+.publicRoot :where(button:not(.stage button)):hover,
+.picker select:hover,
+.displayOptions label:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
-
-.roomControls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+.rail button[aria-pressed='true'],
+.roomControls button[aria-pressed='true'],
+.publicRoot .walkButton[data-active='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 700;
 }
-
-.roomPicker {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+.publicRoot .modeSwitch button[aria-pressed='true'],
+.publicRoot .filters button[aria-pressed='true'],
+.publicRoot .primary {
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 650;
+}
+.publicRoot .primary:hover {
+  background: var(--accent-ink);
+  color: var(--surface);
+}
+.publicRoot .clean {
+  right: var(--inset);
+  top: var(--space-5);
+  background: var(--surface);
   color: var(--ink-2);
+  border-radius: var(--radius);
+}
+.rail {
+  right: var(--inset);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.viewModes,
+.displayOptions {
+  flex-direction: column;
+  gap: 2px;
+}
+.displayOptions {
+  padding-top: var(--space-1);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--share-line);
+}
+.viewModes button,
+.displayOptions label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  width: 60px;
+  min-height: 58px;
+  padding: 0;
+  color: var(--ink-2);
+  border-radius: var(--radius);
+  font: 500 var(--fs-label)/1.2 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.displayOptions label {
+  position: relative;
+}
+.displayOptions input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+.displayOptions label:has(:checked)::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  width: 5px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.displayOptions label:has(:checked) {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
   font-weight: 600;
 }
-
-.roomPicker select {
-  min-height: 44px;
-  max-width: 9.5rem;
-  padding: 0 var(--space-2);
-  border: 2px solid var(--edge);
+.publicRoot :is(button, select):focus-visible,
+.displayOptions label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.controls {
+  padding: var(--space-3) var(--inset) max(var(--space-3), env(safe-area-inset-bottom));
+}
+.roomControls,
+.pipeControls {
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  padding: 7px;
+}
+.picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.picker svg {
+  position: absolute;
+  left: var(--space-3);
+  color: var(--accent-ink);
+  pointer-events: none;
+}
+.picker svg:last-child {
+  left: auto;
+  right: var(--space-3);
+  color: var(--ink-3);
+}
+.picker select {
+  appearance: none;
+  min-width: 0;
+  width: 10.75rem;
+  max-width: 100%;
+  height: 44px;
+  padding: 0 34px 0 36px;
+  border: 0;
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
-  font: inherit;
-  box-shadow: var(--shadow-sm);
+  font: 600 var(--fs-ui)/1.4 var(--font-sans);
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
-
-.roomPicker select:focus-visible,
-.checkOption:has(input:focus-visible) {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.roomPicker select:disabled {
+.picker select:disabled {
   cursor: not-allowed;
   opacity: 0.6;
 }
-
-.checkOption {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  border: 2px solid var(--edge);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  color: var(--ink-2);
-  cursor: pointer;
-  font-weight: 600;
+.roomControls .picker::after,
+.pipeControls .picker::before {
+  content: '';
+  width: 1px;
+  height: 20px;
+  background: var(--line);
 }
-
-.checkOption:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+.pipeControls .picker select {
+  width: 14rem;
 }
-
-.checkOption input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
-}
-
 .help {
   display: flex;
+  justify-content: center;
   align-items: baseline;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
+  gap: var(--space-3);
+  margin-top: var(--space-3);
   color: var(--ink-2);
-  font-size: var(--fs-label);
-  line-height: 1.5;
+  font-size: var(--fs-meta);
+  line-height: 1.55;
+  text-wrap: pretty;
 }
-
 .panelState {
   flex-shrink: 0;
   color: var(--ink);
-  font-weight: 700;
+  font-weight: 600;
 }
-
 .selection {
-  position: absolute;
-  z-index: 4;
-  inset: auto auto var(--space-4) var(--space-4);
+  inset: auto auto var(--space-3) var(--inset);
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  max-width: calc(100% - var(--space-8));
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
-  border: 2px solid var(--edge);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  max-width: min(28rem, calc(100% - 2 * var(--inset)));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
 }
-
 .selection strong,
 .selection span {
   display: block;
   overflow-wrap: anywhere;
 }
-
 .selection span {
   color: var(--ink-2);
   font-size: var(--fs-meta);
 }
-
 .walkPad {
-  position: absolute;
-  z-index: 4;
-  right: var(--space-4);
+  right: var(--inset);
   bottom: var(--space-4);
   display: grid;
   grid-template-columns: repeat(3, 44px);
   gap: var(--space-1);
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  box-shadow: var(--shadow-sm);
+  padding: var(--space-2);
 }
-
 .walkButton {
   width: 44px;
   padding: 0;
   touch-action: none;
   user-select: none;
+  background: var(--hover);
+  color: var(--accent-ink);
 }
-
 .walkButton:first-child {
   grid-column: 2;
 }
-
 .walkButton:nth-child(2) {
   grid-column: 1;
   grid-row: 2;
 }
-
 .walkButton:nth-child(3) {
   grid-column: 2;
   grid-row: 2;
 }
-
 .walkButton:nth-child(4) {
   grid-column: 3;
   grid-row: 2;
 }
-
 .blocked,
-.loading {
-  position: absolute;
-  z-index: 5;
-  top: var(--space-4);
-  left: 50%;
-  max-width: calc(100% - var(--space-8));
-  padding: var(--space-2) var(--space-3);
-  transform: translateX(-50%);
-  font-size: var(--fs-meta);
-  line-height: 1.5;
-  pointer-events: none;
-}
-
-.blocked {
-  border-color: var(--warn);
-  color: var(--warn);
-}
-
-.loading {
+.loading,
+.error {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--inset));
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--fs-ui);
   color: var(--ink-2);
 }
-
+.blocked,
+.loading {
+  pointer-events: none;
+}
+.blocked {
+  top: 24%;
+  color: var(--warn);
+}
 .error {
-  position: absolute;
-  z-index: 7;
-  inset: 50% auto auto 50%;
+  z-index: 2;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-3);
-  width: min(420px, calc(100% - var(--space-8)));
-  padding: var(--space-4);
-  transform: translate(-50%, -50%);
-  border: 2px solid var(--edge);
-  background: var(--surface);
-  color: var(--ink-2);
-  pointer-events: auto;
+  width: min(420px, calc(100% - 2 * var(--inset)));
+  padding: var(--space-5);
 }
-
 .error > svg {
   color: var(--risk);
 }
-
 .error h2 {
-  margin: 0;
   color: var(--ink);
-  font-family: var(--font-display);
   font-size: var(--fs-lead);
   line-height: 1.35;
 }
-
 .error p {
-  margin: var(--space-1) 0 0;
-  font-size: var(--fs-meta);
-  line-height: 1.5;
+  margin-top: var(--space-1);
 }
-
 .error > button {
-  grid-column: 1 / -1;
+  grid-column: 2;
   justify-self: start;
 }
 
-@media (max-width: 760px) {
-  .filters {
-    flex: 0 0 100%;
-    overflow-x: auto;
+@media (max-width: 850px) and (min-height: 641px), (max-width: 479px) {
+  .publicViewport {
+    height: max(370px, calc(100dvh - var(--share-tour-header) - 136px));
+  }
+  .controls:has(.pipeControls) {
+    padding-top: var(--space-1);
+    padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+  }
+  .pipeControls + .help {
+    margin-top: var(--space-1);
+  }
+  .pipeControls {
+    flex-direction: column;
+    gap: 2px;
     padding: var(--space-1);
   }
-
+  .filters {
+    max-width: 100%;
+  }
   .filters button {
-    flex: 0 0 auto;
+    padding-inline: clamp(6px, 2vw, 14px);
+    font-size: var(--fs-meta);
   }
-
-  .roomControls {
-    flex: 0 0 100%;
-    flex-wrap: wrap;
+  .pipeControls .picker {
+    width: 100%;
+    border-top: 1px solid var(--share-line);
   }
-
-  .roomPicker {
-    flex: 1 1 100%;
-    padding: 0;
+  .pipeControls .picker::before {
+    display: none;
   }
-
-  .roomPicker select {
-    flex: 1 1 auto;
-  }
-
-  .roomActions {
-    flex: 1 0 auto;
-  }
-
-  .roomActions > button {
-    flex: 1 0 auto;
-  }
-
-  .walkPad {
-    right: var(--space-2);
-  }
-
-  .blocked,
-  .loading {
-    top: var(--space-3);
+  .pipeControls .picker select {
+    width: 100%;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .publicRoot * {
-    transition: none;
+@media (max-width: 900px), (max-height: 640px) {
+  .rail {
+    display: flex;
+    top: auto;
+    right: 50%;
+    bottom: var(--space-3);
+    transform: translateX(50%);
+  }
+  .viewModes,
+  .displayOptions {
+    flex-direction: row;
+  }
+  .displayOptions {
+    margin: 0 0 0 var(--space-1);
+    padding: 0 0 0 var(--space-1);
+    border: 0;
+    border-left: 1px solid var(--share-line);
+  }
+  .viewModes button,
+  .displayOptions label {
+    width: min(17vw, 64px);
+    min-height: 52px;
+  }
+  .selection,
+  .walkPad {
+    bottom: 84px;
+  }
+  .selection {
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+  }
+}
+@media (min-width: 901px) and (max-height: 760px) {
+  .walkPad {
+    right: auto;
+    left: var(--inset);
+  }
+}
+@media (max-width: 540px) {
+  .publicRoot {
+    --inset: 10px;
+  }
+  .modeSwitch button {
+    padding-inline: var(--space-3);
+    gap: 6px;
+  }
+  .roomControls {
+    width: 100%;
+    padding: 5px;
+    gap: 2px;
+  }
+  .roomControls button,
+  .filters button,
+  .picker select {
+    font-size: var(--fs-meta);
+  }
+  .roomControls button {
+    gap: 4px;
+    padding-inline: 9px;
+  }
+  .roomControls button:not(.primary) svg,
+  .roomControls .picker svg:first-child {
+    display: none;
+  }
+  .roomControls .picker select {
+    padding-inline: 6px 22px;
+    width: 100%;
+  }
+  .roomControls .picker svg:last-child {
+    right: 5px;
+  }
+  .filters {
+    gap: 0;
+    width: 100%;
+  }
+  .filters button {
+    padding-inline: 0;
+    flex: 1 1 auto;
+  }
+  .pipeControls {
+    width: 100%;
+  }
+  .help {
+    font-size: var(--fs-label);
+    gap: var(--space-2);
+  }
+  .blocked {
+    top: 20%;
+  }
+}
+@media (max-width: 354px) {
+  .filters button {
+    font-size: var(--fs-label);
+  }
+  .roomControls button {
+    padding-inline: 6px;
+  }
+  .roomControls .primary svg {
+    display: none;
+  }
+}
+@media (max-height: 640px) and (min-width: 480px) {
+  .publicViewport {
+    height: max(180px, calc(100dvh - var(--share-tour-header) - 88px));
+  }
+  .publicRoot {
+    --inset: 10px;
+  }
+  .modeSwitch,
+  .rail {
+    left: var(--inset);
+    right: auto;
+    transform: none;
+  }
+  .modeSwitch,
+  .publicRoot .clean {
+    top: var(--space-2);
+  }
+  .modeSwitch button {
+    padding-inline: var(--space-2);
+  }
+  .rail {
+    bottom: var(--space-2);
+    flex-direction: column;
+  }
+  .displayOptions {
+    padding: 0;
+    margin: 0;
+    justify-content: center;
+    border: 0;
+  }
+  .viewModes button,
+  .displayOptions label {
+    min-height: 48px;
+    width: 54px;
+  }
+  .walkPad,
+  .selection {
+    left: auto;
+    right: var(--inset);
+    bottom: var(--space-2);
+    transform: none;
+  }
+  .selection {
+    max-width: min(44%, 24rem);
+  }
+  .blocked {
+    top: 50%;
+  }
+  .controls {
+    padding-block: var(--space-1);
+  }
+  .pipeControls .picker {
+    flex: 1 1 auto;
+  }
+  .pipeControls .picker select {
+    width: 12rem;
+  }
+  .filters {
+    flex: 0 0 auto;
+    width: auto;
+    gap: 0;
+  }
+  .filters button {
+    padding-inline: 6px;
+    font-size: var(--fs-label);
+  }
+  .help {
+    margin-top: var(--space-1);
+    font-size: var(--fs-label);
+    line-height: 1.5;
+  }
+}
+@media (max-height: 640px) and (max-width: 479px) {
+  .modeSwitch {
+    top: 8px;
+  }
+  .publicRoot .clean {
+    top: 12px;
   }
 }

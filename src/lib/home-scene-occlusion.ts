@@ -16,6 +16,7 @@ import {
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 
 /** This patch depends on OutputPass internals; Three upgrades must keep all three anchors. */
@@ -55,7 +56,7 @@ export function patchMiniatureOutputShader(shader: string) {
   return patched
 }
 
-/** Miniature-view contact shading. The depth pass must respect the same display cuts as color. */
+/** Contact shading. The depth pass must respect the same display cuts as color. */
 export function createHomeOcclusion(
   renderer: WebGLRenderer,
   scene: Scene,
@@ -68,12 +69,14 @@ export function createHomeOcclusion(
   let colorPass: RenderPass
   let occlusion: GTAOPass
   let output: OutputPass
+  let contact: FullScreenQuad
   let disposed = false
   const dispose = () => {
     if (disposed) return
     disposed = true
     for (const material of normals.values()) material.dispose()
     normalTarget?.dispose()
+    contact?.dispose()
     occlusion?.dispose()
     // These two shader materials are not released by this installed GTAOPass version.
     occlusion?.gtaoMaterial.dispose()
@@ -100,14 +103,17 @@ export function createHomeOcclusion(
     occlusion = new GTAOPass(scene, camera, 1, 1)
     occlusion.setGBuffer(normalTarget.depthTexture!, normalTarget.texture)
     occlusion.updateGtaoMaterial({
-      radius: 0.24,
-      thickness: 0.1,
-      distanceFallOff: 0.8,
-      samples: 16,
+      radius: 0.32,
+      thickness: 0.28,
+      distanceExponent: 1.6,
+      distanceFallOff: 0.6,
+      scale: 1.5,
+      samples: 18,
       screenSpaceRadius: false,
     })
     occlusion.updatePdMaterial({ radius: 4, samples: 8, rings: 2 })
-    occlusion.blendIntensity = 0.65
+    occlusion.blendIntensity = 0.87
+    contact = new FullScreenQuad(occlusion.blendMaterial)
     output = new OutputPass()
     // The paper background (and its grounding shadow) is UI color, not a lit surface.
     // Composite the paper background after tone mapping. The color pass alpha
@@ -154,7 +160,7 @@ export function createHomeOcclusion(
       normalTarget.setSize(w, h)
       occlusion.setSize(w, h)
     },
-    render() {
+    render(indoor = false) {
       const replaced: [Mesh, Material | Material[]][] = []
       const hidden: Object3D[] = []
       const background = scene.background
@@ -168,7 +174,10 @@ export function createHomeOcclusion(
             const original = object.material
             const finishes = Array.isArray(original) ? original : [original]
             // Glass and non-depth-writing overlays cannot occlude the room behind them.
-            if (finishes.every((material) => !material.depthWrite || material.opacity < 0.5)) {
+            if (
+              'isReflector' in object ||
+              finishes.every((material) => !material.depthWrite || material.opacity < 0.5)
+            ) {
               object.visible = false
               hidden.push(object)
             } else {
@@ -195,6 +204,28 @@ export function createHomeOcclusion(
         renderer.shadowMap.enabled = shadowEnabled
         renderer.setClearColor(clearColor, clearAlpha)
         renderer.setRenderTarget(target)
+      }
+      if (indoor) {
+        // Off still generates denoised AO, but skips the full-size color copy and blend.
+        // Draw the room straight to the antialiased canvas. Its colors are already in
+        // display space, so the same contact term needs a lighter multiplier here.
+        const autoClear = renderer.autoClear
+        const previousOutput = occlusion.output
+        try {
+          occlusion.output = GTAOPass.OUTPUT.Off
+          occlusion.render(renderer, composer.writeBuffer, composer.readBuffer, 0, false)
+          renderer.setRenderTarget(target)
+          renderer.render(scene, camera)
+          renderer.autoClear = false
+          occlusion.blendMaterial.uniforms.intensity.value = 0.43
+          occlusion.blendMaterial.uniforms.tDiffuse.value = occlusion.pdRenderTarget.texture
+          contact.render(renderer)
+        } finally {
+          occlusion.output = previousOutput
+          renderer.autoClear = autoClear
+          renderer.setRenderTarget(target)
+        }
+        return
       }
       output.uniforms.miniatureBackground.value.copy(
         background instanceof Color ? background : clearColor,

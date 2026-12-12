@@ -16,7 +16,7 @@ An interactive 3D home tour in the browser, paired with real-world notes on spat
 
 ## Highlights
 
-- **Interactive 3D home tour**: Switch between whole-home overview, top-down view, and single-room focus, toggle furniture and room labels, or step inside a room for a first-person walkthrough with drag-to-look, click-to-move, and `WASD` / arrow keys.
+- **Explore the 3D home** from either side or from above, select a room to focus on it, then step inside. Drag to look around and click the floor or use `WASD`, the arrow keys, or the on-screen controls to move. Hide the controls and press `Esc` to bring them back without changing your view.
 - **Concealed pipes & wiring view**: Switch the 3D tour to pipe mode to inspect sanitized routes and functional points filtered by network cabling, lighting switches, power outlets, and plumbing.
 - **Three illustrated planning notes (in Chinese)**: [Home Office & Study](https://home.laifuyou.com/design/), [Smart Home](https://home.laifuyou.com/design/smart-home/), and [Home Network](https://home.laifuyou.com/design/network/) each pair custom SVG diagrams with key takeaways and staged equipment lists.
 - **Static export with light & dark themes**: Built with Next.js static export and Three.js, requiring no backend server.

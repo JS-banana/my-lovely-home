@@ -15,7 +15,7 @@ export default function ShareNav() {
         href="/home-3d/"
         aria-current={pathname === '/home-3d' ? 'page' : undefined}
       >
-        3D 参观
+        <Icon name="cube" size={18} /> 3D 参观
       </Link>
       <Link
         className="primary-link"
@@ -24,7 +24,7 @@ export default function ShareNav() {
           pathname === '/design' || pathname.startsWith('/design/') ? 'location' : undefined
         }
       >
-        设计与规划
+        <Icon name="book" size={18} /> 设计与规划
       </Link>
       <a
         className="primary-link share-github"

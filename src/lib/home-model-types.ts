@@ -150,6 +150,7 @@ export type HomeModelData = {
       height: number
       kind: 'door' | 'window'
       treatment?: 'slatted'
+      raisedSide?: 'left' | 'right'
       source?: string
       note?: string
     }[]
@@ -170,6 +171,7 @@ export type HomeModelData = {
     seatHeight?: number
     clearance?: number
     compartments?: [number, number]
+    shelfContents?: 'books'
     fixture?: 'sink' | 'cooktop'
     dimensions?: { label: string; value: string }[]
   }[]
@@ -241,7 +243,7 @@ export type HomeSceneData = Pick<
   walls: (Omit<HomeModelData['walls'][number], 'openings'> & {
     openings: Pick<
       HomeModelData['walls'][number]['openings'][number],
-      'offset' | 'width' | 'sill' | 'height' | 'kind' | 'treatment'
+      'offset' | 'width' | 'sill' | 'height' | 'kind' | 'treatment' | 'raisedSide'
     >[]
   })[]
   furniture: Omit<HomeModelData['furniture'][number], 'source' | 'note' | 'dimensions' | 'label'>[]

@@ -42,6 +42,7 @@ export const sharedFiles = [
   'src/components/ui/utils.ts',
   'src/lib/home-model-types.ts',
   'src/lib/home-scene-state.ts',
+  'src/lib/home-scene-geometry.ts',
   'src/lib/home-scene-patterns.ts',
   'src/lib/home-scene-occlusion.ts',
   'src/lib/interaction.ts',

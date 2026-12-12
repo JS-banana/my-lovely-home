@@ -1,3 +1,8 @@
+const grainNoise = (seed: number) => {
+  const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453
+  return value - Math.floor(value)
+}
+
 export function createSurfaceCanvas(
   surface: 'wood' | 'tile' | 'stone' | 'herringbone',
   colors: { base: string; grain: string },
@@ -6,10 +11,6 @@ export function createSurfaceCanvas(
   canvas.width = canvas.height = 512
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('无法创建 surface 纹理的 2D Canvas 上下文')
-  const grainNoise = (seed: number) => {
-    const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453
-    return value - Math.floor(value)
-  }
   ctx.fillStyle = colors.base
   ctx.fillRect(0, 0, 512, 512)
   if (surface === 'herringbone') {
@@ -27,17 +28,17 @@ export function createSurfaceCanvas(
       ctx.fillStyle = colors.base
       ctx.fillRect(0, 0, width, height)
       ctx.fillStyle = colors.grain
-      ctx.globalAlpha = 0.075 + grainNoise(seed + 2) * 0.085
+      ctx.globalAlpha = 0.045 + grainNoise(seed + 2) * 0.16
       ctx.fillRect(inset, inset, width - inset * 2, height - inset * 2)
       ctx.strokeStyle = colors.grain
-      const lineCount = 4 + Math.floor(grainNoise(seed + 3) * 3)
+      const lineCount = 10 + Math.floor(grainNoise(seed + 3) * 6)
       for (let n = 0; n < lineCount; n++) {
         const lineSeed = seed + n * 11,
           lineY = 4 + ((n + 1) * (height - 8)) / (lineCount + 1),
-          phase = grainNoise(lineSeed + 1) * Math.PI * 2,
-          cycles = 2 + Math.floor(grainNoise(lineSeed + 2) * 3)
-        ctx.globalAlpha = 0.035 + grainNoise(lineSeed + 3) * 0.045
-        ctx.lineWidth = 0.45 + grainNoise(lineSeed + 4) * 0.65
+          phase = grainNoise(seed + 1) * Math.PI * 2,
+          cycles = 1 + grainNoise(seed + 2)
+        ctx.globalAlpha = 0.045 + grainNoise(lineSeed + 3) * 0.135
+        ctx.lineWidth = 0.35 + grainNoise(lineSeed + 4) * 0.72
         ctx.beginPath()
         ctx.moveTo(-2, lineY)
         for (let localX = -2; localX <= width + 2; localX += 8) {
@@ -46,7 +47,7 @@ export function createSurfaceCanvas(
             localX,
             lineY +
               Math.sin(t * cycles + phase) * (0.45 + grainNoise(lineSeed + 5) * 0.8) +
-              Math.sin(t * 5 + phase * 1.7) * 0.25,
+              Math.sin(t * 3 + phase * 1.7) * 0.24,
           )
         }
         ctx.stroke()
@@ -89,7 +90,7 @@ export function createSurfaceCanvas(
       const band = bands[n]
       ctx.strokeStyle = colors.grain
       for (const offset of [-512, 0, 512]) {
-        ctx.globalAlpha = 0.025 + band.depth * 0.045
+        ctx.globalAlpha = 0.042 + band.depth * 0.075
         ctx.lineWidth = 4 + band.depth * 6
         ctx.beginPath()
         for (let x = -512; x <= 1024; x += 8) {
@@ -108,7 +109,7 @@ export function createSurfaceCanvas(
     for (const [n, band] of bands.entries()) {
       ctx.strokeStyle = n % 5 === 0 ? colors.base : colors.grain
       for (const offset of [-512, 0, 512]) {
-        ctx.globalAlpha = n % 5 === 0 ? 0.065 : 0.065 + band.depth * 0.075
+        ctx.globalAlpha = n % 5 === 0 ? 0.1 : 0.12 + band.depth * 0.14
         ctx.lineWidth = n % 5 === 0 ? 3.5 + band.depth * 4 : band.width
         ctx.beginPath()
         for (let x = -512; x <= 1024; x += 8) {
@@ -126,8 +127,8 @@ export function createSurfaceCanvas(
     }
   } else {
     ctx.strokeStyle = colors.grain
-    ctx.globalAlpha = 0.08
-    ctx.lineWidth = 0.7
+    ctx.globalAlpha = 0.24
+    ctx.lineWidth = 1.6
     for (let i = 0; i <= 512; i += 256) {
       ctx.beginPath()
       ctx.moveTo(i, 0)
@@ -138,6 +139,91 @@ export function createSurfaceCanvas(
       ctx.lineTo(512, i)
       ctx.stroke()
     }
+  }
+  return canvas
+}
+
+/** Repeatable botanical marks, drawn from the scene palette without photo textures. */
+export function createBeddingCanvas(
+  dense: boolean,
+  colors: { base: string; leaf: string; flowers: string[] },
+) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 512
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('无法创建床品纹理')
+  ctx.fillStyle = colors.base
+  ctx.fillRect(0, 0, 512, 512)
+  const count = dense ? 220 : 16
+  for (let n = 0; n < count; n++) {
+    const x = dense
+      ? grainNoise(5 * n) * 512
+      : ((n % 4) + 0.32 + (Math.floor(n / 4) % 2) * 0.4) * 128
+    const y = dense ? grainNoise(5 * n + 1) * 512 : (Math.floor(n / 4) + 0.5) * 128
+    const radius = dense ? 6 + grainNoise(5 * n + 2) * 11 : 8
+    const color = colors.flowers[n % (dense ? colors.flowers.length : 2)]
+    for (const ox of [0, x < 256 ? 512 : -512])
+      for (const oy of [0, y < 256 ? 512 : -512]) {
+        if (Math.abs(x + ox - 256) > 300 || Math.abs(y + oy - 256) > 300) continue
+        ctx.save()
+        ctx.translate(x + ox, y + oy)
+        ctx.rotate(grainNoise(5 * n + 3) * Math.PI * 2)
+        ctx.scale(radius, radius)
+        ctx.fillStyle = colors.leaf
+        ctx.globalAlpha = 0.6
+        ctx.beginPath()
+        ctx.ellipse(0, 1.2, 0.36, 1.12, 0.6, 0, 2 * Math.PI)
+        ctx.fill()
+        ctx.fillStyle = color
+        ctx.globalAlpha = dense ? 0.78 : 0.55
+        for (let petal = 0; petal < 5; petal++) {
+          ctx.rotate(Math.PI * 0.4)
+          ctx.beginPath()
+          ctx.ellipse(0, 0.55, 0.41, 0.62, 0, 0, 2 * Math.PI)
+          ctx.fill()
+        }
+        ctx.fillStyle = colors.base
+        ctx.beginPath()
+        ctx.arc(0, 0, 0.34, 0, 2 * Math.PI)
+        ctx.fill()
+        ctx.restore()
+      }
+  }
+  return canvas
+}
+
+export function createDaylightCanvas(high: string, horizon: string, low: string) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 4
+  canvas.height = 128
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('无法创建窗光纹理')
+  const sky = ctx.createLinearGradient(0, 0, 0, canvas.height)
+  sky.addColorStop(0, high)
+  sky.addColorStop(0.56, horizon)
+  sky.addColorStop(1, low)
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
+/** A small seamless diamond knit. Mipmaps average the openings when zoomed out. */
+export function createMeshCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 32
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('无法创建网布纹理')
+  ctx.fillStyle = 'black'
+  ctx.fillRect(0, 0, 32, 32)
+  ctx.strokeStyle = 'white'
+  ctx.lineWidth = 5
+  for (const offset of [-32, 0, 32]) {
+    ctx.beginPath()
+    ctx.moveTo(offset, 0)
+    ctx.lineTo(offset + 32, 32)
+    ctx.moveTo(offset + 32, 0)
+    ctx.lineTo(offset, 32)
+    ctx.stroke()
   }
   return canvas
 }

@@ -6,7 +6,46 @@
  */
 import type { SVGProps } from 'react'
 
+export function HomeMark() {
+  return (
+    <svg
+      width="34"
+      height="36"
+      viewBox="0 0 36 38"
+      fill="none"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2 13 12 3l11 5-10 10Z" fill="var(--accent)" />
+      <path d="M2 15 12 20v14L2 29Z" fill="var(--accent-2)" />
+      <path d="M14 19 24.5 9 34 14v14L14 35Z" fill="var(--accent)" />
+      <path d="M18 22 23 20v11.9L18 33.6Z" fill="var(--surface)" />
+      <path d="M26 19 31 17v5L26 24Z" fill="var(--sun)" />
+    </svg>
+  )
+}
+
 const PATHS: Record<string, string> = {
+  sofa: 'M5 11V7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v4M4 18v2m16-2v2M3.8 10A2.2 2.2 0 0 0 2 12.2V16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3.8a2.2 2.2 0 1 0-4.4 0V14H6.4v-1.8A2.2 2.2 0 0 0 3.8 10Z',
+  expand: 'M4 9V4h5M15 4h5v5M4 15v5h5m6 0h5v-5',
+  plus: 'M5 12h14M12 5v14',
+  minus: 'M5 12h14',
+  shrink: 'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5',
+  cube: 'M12 2.5 21 7.4v9.2l-9 4.9-9-4.9V7.4zM3 7.4l9 4.9 9-4.9M12 12.3v9.2',
+  layout: 'M3 3h18v18H3zM3 12h6m3-9v9m4 0h5m-9 4v5',
+  panorama: 'M3 6c5 2.3 13 2.3 18 0v12c-5-2.3-13-2.3-18 0zM7.5 11v2M16.5 11v2M12 10.5v3',
+  camera:
+    'M4.5 6.8h3L9.2 4h5.6l1.7 2.8h3A2.5 2.5 0 0 1 22 9.3v8.2a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5V9.3a2.5 2.5 0 0 1 2.5-2.5ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  walk: 'M15 4a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 0 1 15 4ZM5 13l2-4 5-1.5 4 4 3 .5M12 8l-1.5 6 4.5 3 1 5M10.5 14 9 18l-4 3',
+  sliders:
+    'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
+  compass: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-5-4-2.5 5.5L8 16l2.5-5.5Z',
+  exit: 'M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m-1-8h12m-5-5 5 5-5 5',
+  help: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9.5 9a2.6 2.6 0 0 1 5.1.5c0 2.5-2.6 2.3-2.6 4.2M12 17h.01',
+  ruler: 'm3 16 13-13 5 5-13 13zM7 12l2 2m1-5 1.4 1.4M13 6l2 2',
+  orbit:
+    'M5.2 9c-2.1.9-3.2 2-3.2 3.2C2 14.8 6.5 17 12 17s10-2.2 10-4.8S17.5 7.5 12 7.5H9m3-3-3 3 3 3',
+  switch: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16.2 16.2 21 21',
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   moon: 'M20.5 14.8A8.6 8.6 0 1 1 9.2 3.5a6.9 6.9 0 0 0 11.3 11.3Z',

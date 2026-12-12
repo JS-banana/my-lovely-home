@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import Script from 'next/script'
-import Icon from '@/components/Icon'
+import { HomeMark } from '@/components/Icon'
 import ShareNav from './ShareNav'
 import './globals.css'
 import './showcase.css'
@@ -65,9 +65,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <header className="topbar share-header">
           <div className="topbar-inner">
             <Link className="brand" href="/">
-              <span className="brand-mark">
-                <Icon name="home" size={22} />
-              </span>
+              <HomeMark />
               <span className="brand-text">
                 <span className="brand-name">我的家</span>
                 <span className="brand-sub">My Lovely Home</span>
@@ -80,9 +78,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           {children}
         </main>
         <footer className="share-footer">
-          <span className="brand-mark" aria-hidden="true">
-            <Icon name="home" size={17} />
-          </span>
+          <HomeMark />
           <p>我的家 · My Lovely Home · 把日子，慢慢住成家</p>
         </footer>
         <Script id="google-analytics" strategy="afterInteractive">

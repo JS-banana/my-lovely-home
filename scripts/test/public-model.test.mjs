@@ -66,6 +66,19 @@ test('public projection discards documentary, future and nested private fields',
   assert.deepEqual(result.rooms[0].wallFinish, { material: 'tile' })
   assert.deepEqual(result.furniture[0].position, [2, 2])
 })
+test('reference cameras, photo links and the photographed blind position stay private', () => {
+  const input = model()
+  input.viewpoints = [{ id: 'PRIVATE_CAMERA', source: 'PRIVATE_PHOTO' }]
+  Object.assign(input.furniture[0], { kind: 'shelf', shelfContents: 'books' })
+  const opening = input.walls[0].openings[0]
+  Object.assign(opening, { kind: 'window', treatment: 'slatted', raisedSide: 'right' })
+  const result = projectPublicModel(input)
+  assert.equal(result.walls[0].openings[0].treatment, 'slatted')
+  assert.equal('raisedSide' in result.walls[0].openings[0], false)
+  assert.equal('viewpoints' in result, false)
+  assert.equal('shelfContents' in result.furniture[0], false)
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE/)
+})
 test('public reader rejects unreviewed fields at every level', () => {
   for (const mutate of [
     (m) => {

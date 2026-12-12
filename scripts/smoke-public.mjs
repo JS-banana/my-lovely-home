@@ -11,6 +11,8 @@ const mutableFiles = [
   '/artwork/home-miniature-2026-10-19.webp',
   '/artwork/study-miniature-2026-10-19.webp',
   '/icon.svg',
+  '/sitemap.xml',
+  '/robots.txt',
 ]
 const missingRoutes = [
   '/about/',
@@ -20,6 +22,8 @@ const missingRoutes = [
   '/library/',
   '/search/',
   '/tasks/',
+  '/private-vr/',
+  '/media/__public-smoke-missing-image__.jpg',
   '/d/smoke-private/',
   '/_content/search.json',
   '/_content/graph.json',
@@ -40,10 +44,13 @@ function cacheDirectives(response) {
 function checkMutableCache(response, route) {
   const cache = cacheDirectives(response)
   assert(!cache.has('immutable'), `${route}: mutable content must not be immutable`)
+  // The edge may set a four-hour browser TTL on robots.txt. Still match its exact bytes.
+  const maxAge = route === '/robots.txt' ? 14400 : 0
   assert(
     cache.has('no-cache') ||
       cache.has('no-store') ||
-      (cache.get('max-age') === '0' &&
+      (/^\d+$/.test(cache.get('max-age')) &&
+        Number(cache.get('max-age')) <= maxAge &&
         cache.has('must-revalidate') &&
         (!cache.has('s-maxage') || cache.get('s-maxage') === '0')),
     `${route}: mutable content must revalidate or use no-store`,
@@ -118,16 +125,27 @@ export async function smokePublic(origin, { artifactDirectory, timeoutMs = 10000
     [...assets].some((asset) => asset.endsWith('.css')),
     'No Next stylesheet referenced by public pages',
   )
+  // Three.js and the scene load after hydration. HTML alone cannot enumerate those requests.
+  if (artifactDirectory) {
+    const directory = path.join(artifactDirectory, '_next/static')
+    for (const file of await fs.readdir(directory, { recursive: true })) {
+      const relative = file.split(path.sep).join('/')
+      if (!/\.(?:js|css)$/.test(relative)) continue
+      assert(/^[\w./-]+$/.test(relative), `Unexpected asset path: ${relative}`)
+      assets.add(`/_next/static/${relative}`)
+    }
+  }
   for (const route of mutableFiles) {
     const { response } = await request(route, 200)
     if (route === '/icon.svg' || route.startsWith('/artwork/'))
       checkNoStorePrivateCache(response, route)
     else checkMutableCache(response, route)
-    const type = route.endsWith('.txt')
-      ? /^text\/plain\b/i
-      : route.endsWith('.svg')
-        ? /^image\/svg\+xml\b/i
-        : /^image\/webp\b/i
+    const type = {
+      '.txt': /^text\/plain\b/i,
+      '.xml': /^(?:application|text)\/xml\b/i,
+      '.svg': /^image\/svg\+xml\b/i,
+      '.webp': /^image\/webp\b/i,
+    }[path.extname(route)]
     assert.match(response.headers.get('content-type') ?? '', type, `${route}: incorrect MIME type`)
   }
   for (const route of missingRoutes) {

@@ -1,25 +1,49 @@
 body {
-  --share-tour-header: 64px;
-  --share-frame: 1280px;
-  --share-gutter: var(--space-6);
+  --share-tour-header: 68px;
+  --share-frame: 1248px;
+  --share-gutter: clamp(20px, 4vw, 48px);
+  --radius: 9px;
+  --radius-lg: 15px;
+  --shadow-sm: 0 2px 6px color-mix(in srgb, var(--shadow-ink) 10%, transparent);
+  --shadow-md:
+    0 6px 24px color-mix(in srgb, var(--shadow-ink) 11%, transparent),
+    0 1px 4px color-mix(in srgb, var(--shadow-ink) 9%, transparent);
+  --share-line: color-mix(in srgb, var(--line) 66%, var(--surface));
+  --grain-opacity: 0;
+}
+.share-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--share-line);
 }
 .share-header .topbar-inner {
   display: flex;
   justify-content: space-between;
-  min-height: calc(var(--share-tour-header) - 2px);
+  min-height: calc(var(--share-tour-header) - 1px);
   max-width: var(--share-frame);
   padding-inline: var(--share-gutter);
   gap: var(--space-2);
 }
 .share-header .brand {
   height: auto;
+  gap: 10px;
+}
+.share-header .brand-text {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+}
+.share-header .brand-name {
+  font-size: 1.15rem;
+  font-weight: 700;
 }
 .share-header .brand-sub {
   display: block;
-}
-.share-header .brand-mark,
-.share-footer .brand-mark {
-  border-radius: var(--radius);
+  margin: 0;
+  border-left: 1px solid var(--line);
+  padding-left: var(--space-3);
+  font: 500 var(--fs-ui)/1.25 var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
 }
 .share-header .share-nav {
   flex: 0 0 auto;
@@ -27,16 +51,37 @@ body {
   overflow: visible;
   padding: 0;
 }
-.share-header .share-github {
+.share-nav .primary-link {
+  gap: 7px;
+  border: none;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.share-nav .primary-link[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.share-nav .share-github {
   flex: 0 0 44px;
   width: 44px;
   padding: 0;
+  margin-left: var(--space-3);
 }
-.share-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-4);
+.share-github::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  height: 18px;
+  width: 1px;
+  background: var(--line);
+}
+.share-nav button {
+  border: none;
+}
+.share-nav button svg {
+  width: 19px;
+  height: 19px;
 }
 .share-main {
   position: relative;
@@ -47,54 +92,72 @@ body {
 }
 .share-hero {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 5fr 7fr;
   align-items: center;
   gap: var(--space-8);
-  padding: 0 0 var(--space-8);
+  padding: var(--space-3) 0 var(--space-9);
 }
 .share-hero h1 {
   font-family: var(--font-serif);
-  font-size: clamp(2.6rem, 5vw, 4.6rem);
-  line-height: 1.25;
+  font-size: clamp(2.5rem, 5.1vw, 4.35rem);
+  line-height: 1.24;
+  text-wrap: balance;
+}
+.share-hero h1 span {
+  color: var(--accent);
 }
 .share-hero p {
   color: var(--ink-2);
-  max-width: 30em;
-  margin: var(--space-6) 0;
+  max-width: 22em;
+  margin: var(--space-5) 0 var(--space-7);
   font-size: var(--fs-lead);
+  text-wrap: pretty;
 }
-.share-hero .home-artwork {
-  display: block;
-  position: relative;
-  border: 2px solid var(--edge);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  box-shadow: var(--shadow-lg);
+.share-actions,
+.share-actions a {
+  display: flex;
+  align-items: center;
 }
-.share-hero img {
-  display: block;
-  width: 100%;
-  height: auto;
+.share-actions {
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.share-actions a {
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius);
+  color: var(--accent-ink);
+  font-size: var(--fs-table);
+  font-weight: 600;
+}
+.share-actions .share-tour-link {
+  background: var(--accent);
+  color: var(--surface);
+  padding-inline: var(--space-5);
+}
+.share-actions a:hover {
+  background: var(--accent-soft);
+}
+.share-actions .share-tour-link:hover {
+  background: var(--accent-ink);
 }
 .share-hero-link {
   display: block;
-  position: relative;
+  overflow: hidden;
   border-radius: var(--radius-lg);
 }
-.share-hero-stamp {
-  position: absolute;
-  bottom: var(--space-4);
-  right: var(--space-4);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--edge);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--fs-ui);
-  font-weight: 600;
+.share-hero-link img {
+  transition: transform 550ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .share-hero-link:hover img {
+    transform: scale(1.035);
+  }
+}
+.share-main .home-artwork-note {
+  border: none;
+  border-radius: 6px;
 }
 .share-intro {
   padding: var(--space-6) 0 var(--space-6);
@@ -111,31 +174,15 @@ body {
   display: flex;
   flex-direction: column;
   height: 100%;
-  border: 2px solid var(--edge);
+  border: 1px solid var(--share-line);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: var(--shadow-sm);
   text-decoration: none;
-  transition:
-    transform 150ms ease,
-    box-shadow 150ms ease,
-    border-color 150ms ease;
+  transition: border-color 150ms ease;
 }
 .share-topic-card:hover,
 .share-topic-card:focus-visible {
   border-color: var(--accent);
-}
-.share-topic-card:hover {
-  transform: translate(1px, 1px);
-  box-shadow: 1px 1px 0 var(--edge);
-}
-@media (prefers-reduced-motion: reduce) {
-  .share-topic-card {
-    transition: none;
-  }
-  .share-topic-card:hover {
-    transform: none;
-  }
 }
 .share-topic-card-body {
   display: flex;
@@ -314,9 +361,12 @@ body {
 }
 .share-jump a {
   padding-inline: var(--space-3);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
+}
+.share-jump a:hover {
+  background: var(--accent-soft);
 }
 .share-topic-figure figcaption {
   padding: var(--space-2) var(--space-1) 0;
@@ -361,10 +411,9 @@ body {
   gap: var(--space-5);
 }
 .share-blueprint-card {
-  border: 2px solid var(--edge);
+  border: 1px solid var(--share-line);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 .share-blueprint-head {
@@ -380,8 +429,7 @@ body {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius);
+  border-radius: 5px;
   background: var(--sun);
   color: var(--sun-ink);
   font-family: var(--font-mono);
@@ -714,7 +762,7 @@ body {
   text-align: center;
   font-size: var(--fs-meta);
 }
-.share-footer .brand-mark {
+.share-footer > svg {
   width: 30px;
   height: 30px;
   margin-bottom: var(--space-1);
@@ -741,6 +789,7 @@ body {
 @media (max-width: 700px) {
   body {
     --share-gutter: var(--space-4);
+    --share-tour-header: 60px;
   }
   .share-main {
     padding-block: var(--space-6);
@@ -750,14 +799,49 @@ body {
     gap: var(--space-1);
   }
   .share-header .brand {
-    gap: var(--space-2);
+    gap: 6px;
+  }
+  .share-header .brand > svg {
+    width: 28px;
+  }
+  .share-header .brand-text {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
   }
   .share-header .brand-sub {
-    font-size: 10px;
+    font-size: 0.6875rem;
     white-space: nowrap;
+    border: 0;
+    padding: 0;
   }
   .share-header .share-nav {
-    gap: 2px;
+    gap: 0;
+  }
+  .share-nav .primary-link:not(.share-github) {
+    padding: 0 clamp(6px, 1.8vw, 12px);
+    font-size: var(--fs-meta);
+  }
+  .share-nav .primary-link:not(.share-github) svg,
+  .share-github::before {
+    display: none;
+  }
+  .share-nav .share-github {
+    margin-left: 0;
+  }
+  .share-hero p {
+    margin-block: var(--space-4) var(--space-5);
+    font-size: var(--fs-body);
+  }
+  .share-actions {
+    gap: var(--space-1);
+  }
+  .share-actions a {
+    padding-inline: var(--space-2);
+    font-size: var(--fs-ui);
+  }
+  .share-actions .share-tour-link {
+    padding-inline: var(--space-4);
   }
   .share-hero {
     grid-template-columns: 1fr;
@@ -786,23 +870,38 @@ body {
     border-top: 1px solid var(--line);
   }
 }
-@media (max-width: 360px) {
+@media (max-height: 540px) {
   body {
-    --share-tour-header: 104px;
-  }
-  .share-header .topbar-inner {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: var(--space-1);
-  }
-  .share-header .share-nav {
-    align-self: stretch;
+    --share-tour-header: 52px;
   }
 }
-.share-main:has(> .share-tour) {
+@media (max-width: 370px) {
+  .share-header .brand-sub {
+    font-size: 0.625rem;
+  }
+  .share-nav .primary-link:not(.share-github) {
+    padding-inline: var(--space-1);
+  }
+}
+@media (max-width: 359px) {
+  .share-header .brand > svg {
+    display: none;
+  }
+}
+.share-header:has(+ .share-main > .share-tour) .topbar-inner {
+  max-width: none;
+  padding-inline: clamp(8px, 2vw, 32px);
+}
+.share-header:has(+ .share-main [data-clean='true']) {
+  visibility: hidden;
+}
+.share-main:has(> .share-tour):not(:has(.share-tour-note)) {
   max-width: none;
   padding: 0;
+}
+.share-tour:has(.share-tour-note) > section,
+.share-main:has(.share-tour):not(:has(.share-tour-note)) + .share-footer {
+  display: none;
 }
 
 .share-title h1 {

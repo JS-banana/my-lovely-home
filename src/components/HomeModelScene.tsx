@@ -7,8 +7,22 @@ import type { HomeSceneData, SceneObject, ModelView, WalkMotion } from '@/lib/ho
 import { Button } from './ui/button'
 import styles from './HomeModel.module.css'
 import { sceneKeyBlocked } from '@/lib/interaction'
-import { createMaterialContextUpdater, updateContinuationVisibility } from '@/lib/home-scene-state'
-import { createSurfaceCanvas, createTextileCanvases } from '@/lib/home-scene-patterns'
+import {
+  createMaterialContextUpdater,
+  inside,
+  isFrontWall,
+  walkEntry,
+  roomViewCorner,
+  supportingWall,
+  updateContinuationVisibility,
+} from '@/lib/home-scene-state'
+import {
+  createBeddingCanvas,
+  createDaylightCanvas,
+  createMeshCanvas,
+  createSurfaceCanvas,
+  createTextileCanvases,
+} from '@/lib/home-scene-patterns'
 
 type Props = {
   model: HomeSceneData
@@ -43,6 +57,8 @@ export default function HomeModelScene(props: Props) {
   const guideLabels = useRef(new Map<string, HTMLButtonElement>())
   const latest = useRef(props)
   const refresh = useRef<(() => void) | null>(null)
+  const requestFrame = useRef<(() => void) | null>(null)
+  const refreshRoomLabels = useRef<(() => void) | null>(null)
   latest.current = props
 
   useEffect(() => {
@@ -60,7 +76,9 @@ export default function HomeModelScene(props: Props) {
         { LineGeometry },
         { LineMaterial },
         { createHomeOcclusion },
+        { batchStaticParts, floorJointGeometry, duvetGeometry, pillowGeometry, basinGeometry },
         { RoomEnvironment },
+        { Reflector },
       ] = await Promise.all([
         import('three/addons/controls/OrbitControls.js'),
         import('three/addons/geometries/RoundedBoxGeometry.js'),
@@ -68,7 +86,9 @@ export default function HomeModelScene(props: Props) {
         import('three/addons/lines/LineGeometry.js'),
         import('three/addons/lines/LineMaterial.js'),
         import('@/lib/home-scene-occlusion'),
+        import('@/lib/home-scene-geometry'),
         import('three/addons/environments/RoomEnvironment.js'),
+        import('three/addons/objects/Reflector.js'),
       ])
       if (stopped) return
       const model = latest.current.model
@@ -86,6 +106,7 @@ export default function HomeModelScene(props: Props) {
       let studioLight: Three.WebGLRenderTarget
       const materials = new Set<Three.Material>()
       const textures = new Set<Three.Texture>()
+      const mirrors: { room: string; face: InstanceType<typeof Reflector> }[] = []
       let frame = 0,
         viewSerial = -1,
         disposed = false,
@@ -102,6 +123,8 @@ export default function HomeModelScene(props: Props) {
         if (disposed) return
         disposed = true
         refresh.current = null
+        requestFrame.current = null
+        refreshRoomLabels.current = null
         cancelAnimationFrame(frame)
         relocationAnimation?.cancel()
         resizeObserver?.disconnect()
@@ -117,6 +140,7 @@ export default function HomeModelScene(props: Props) {
           ;(object as Three.Mesh).geometry?.dispose()
         })
         for (const mat of materials) mat.dispose()
+        for (const { face } of mirrors) face.dispose()
         for (const texture of textures) {
           texture.dispose()
           const bitmap = texture.source.data
@@ -178,11 +202,23 @@ export default function HomeModelScene(props: Props) {
         normal: Three.Vector2
         length: number
         thickness: number
+        front?: boolean
+        attached: number[][]
+        outlets: SceneObject[]
+        caps: { mesh: Three.Mesh; bottom: number; top: number }[]
       }[] = []
       let focusedRoom: HomeSceneData['rooms'][number] | undefined
       const wallGroup = new THREE.Group()
       const furnitureGroup = new THREE.Group()
       const ceilingGroup = new THREE.Group()
+      const downlights = new THREE.Group()
+      ceilingGroup.add(downlights)
+      const windows: { position: Three.Vector3; span: number; weight: number }[] = []
+      const skylights = [
+        new THREE.PointLight(readColor('daylight')),
+        new THREE.PointLight(readColor('daylight')),
+      ]
+      ceilingGroup.add(...skylights)
       group.add(wallGroup, furnitureGroup, ceilingGroup)
       const roleMaterials: { material: Three.Material & { color: Three.Color }; role: string }[] =
         []
@@ -191,7 +227,7 @@ export default function HomeModelScene(props: Props) {
         Three.Mesh<Three.BufferGeometry, Three.MeshStandardMaterial>
       >()
       const furnitureMeshes = new Map<number, Three.Group>()
-      const wallCaps: { mesh: Three.Mesh; bottom: number; top: number; wall: Three.Group }[] = []
+      const overheadUnits: { group: Three.Group; top: number; index: number }[] = []
       const objectGroups = new Map<string, Three.Group>()
       const baseGroups = new Map<string, Three.Group>()
       const routeGroups = new Map<string, { group: Three.Group; highlight: Three.Group }>()
@@ -223,6 +259,18 @@ export default function HomeModelScene(props: Props) {
       })
       const trim = material('trim', { clippingPlanes: [cut], clipShadows: true, transparent: true })
       const capMaterial = material('wall-edge')
+      const sky = new THREE.CanvasTexture(
+        createDaylightCanvas(readColor('sky-high'), readColor('sky-horizon'), readColor('sky-low')),
+      )
+      sky.colorSpace = THREE.SRGBColorSpace
+      textures.add(sky)
+      const skyMaterial = new THREE.MeshBasicMaterial({
+        map: sky,
+        toneMapped: false,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+      materials.add(skyMaterial)
       const glassMaterial = material(
         'glass',
         {
@@ -261,7 +309,22 @@ export default function HomeModelScene(props: Props) {
       const white = material('trim', { roughness: 0.78 }, false)
       const cabinetRecess = material('cabinet-recess', { roughness: 0.9 }, false)
       const ceilingMaterial = material('trim', { roughness: 0.84, side: THREE.DoubleSide }, false)
-      const screen = material('screen', { roughness: 0.18, metalness: 0.12 }, false)
+      const screen = material('screen', { roughness: 0.39, metalness: 0.1 }, false)
+      const knit = new THREE.CanvasTexture(createMeshCanvas())
+      knit.wrapS = knit.wrapT = THREE.RepeatWrapping
+      knit.repeat.set(120, 95)
+      textures.add(knit)
+      const meshFabric = material(
+        'screen',
+        {
+          alphaMap: knit,
+          transparent: true,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          roughness: 0.95,
+        },
+        false,
+      )
       const blinds = material(
         'blind',
         { clippingPlanes: [cut], clipShadows: true, transparent: true },
@@ -311,7 +374,7 @@ export default function HomeModelScene(props: Props) {
                 size[0],
                 size[1],
                 size[2],
-                3,
+                radius <= 0.01 || Math.min(...size) <= 0.025 ? 1 : 3,
                 Math.min(radius, ...size.map((n) => n / 2)),
               )
             : new THREE.BoxGeometry(...(size as [number, number, number]))
@@ -437,7 +500,11 @@ export default function HomeModelScene(props: Props) {
         position: number[],
         mat: Three.Material,
       ) => {
-        const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), mat)
+        const small = Math.max(...size) < 0.06
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(1, small ? 12 : 24, small ? 8 : 16),
+          mat,
+        )
         mesh.scale.set(size[0] / 2, size[1] / 2, size[2] / 2)
         if (mat === wood) {
           // Planar veneer on oval tabletops avoids the latitude rings of sphere UVs.
@@ -506,7 +573,10 @@ export default function HomeModelScene(props: Props) {
         const texture = new THREE.CanvasTexture(canvas)
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping
         texture.repeat.set(0.8, 0.8)
-        if (surface === 'herringbone') texture.rotation = Math.PI / 4
+        if (surface === 'herringbone') {
+          texture.rotation = Math.PI / 4
+          texture.repeat.set(0.47, 0.47)
+        }
         texture.colorSpace = THREE.SRGBColorSpace
         texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
         textures.add(texture)
@@ -559,9 +629,32 @@ export default function HomeModelScene(props: Props) {
       textures.add(grainRelief)
       wood.bumpMap = grainRelief
       wood.bumpScale = 0.0007
-      const modeledCeilings = new Set(
-        model.furniture.filter((item) => item.kind === 'ceiling').map((item) => item.room),
-      )
+      const drape = olive.clone()
+      drape.color.set(readColor('drape'))
+      const sheer = linen.clone()
+      sheer.transparent = true
+      sheer.depthWrite = false
+      sheer.opacity = 0.78
+      materials.add(drape)
+      materials.add(sheer)
+      const bedding = (dense: boolean) => {
+        const print = new THREE.CanvasTexture(
+          createBeddingCanvas(dense, {
+            base: readColor('texture-base'),
+            leaf: readColor('fabric-olive'),
+            flowers: ['flower-rose', 'fabric-rust', 'flower-blue', 'brass'].map(readColor),
+          }),
+        )
+        print.wrapS = print.wrapT = THREE.RepeatWrapping
+        print.repeat.set(1.7, 1.7)
+        print.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy())
+        print.colorSpace = THREE.SRGBColorSpace
+        textures.add(print)
+        const cloth = linen.clone()
+        cloth.map = print
+        materials.add(cloth)
+        return cloth
+      }
       for (const room of model.rooms) {
         const shape = new THREE.Shape()
         room.polygon.forEach(([x, z], i) => (i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)))
@@ -571,7 +664,7 @@ export default function HomeModelScene(props: Props) {
           {
             map: maps[room.finish ?? room.surface],
             transparent: true,
-            roughness: room.surface === 'wood' ? 0.74 : 0.62,
+            roughness: room.surface === 'wood' ? 0.56 : 0.62,
           },
           false,
         )
@@ -587,32 +680,25 @@ export default function HomeModelScene(props: Props) {
         group.add(mesh)
         floorMeshes.set(room.id, mesh)
         pickable.push(mesh)
-        if (!modeledCeilings.has(room.id)) {
-          const ceilingShape = new THREE.Shape()
-          room.polygon.forEach(([x, z], i) =>
-            i ? ceilingShape.lineTo(x, -z) : ceilingShape.moveTo(x, -z),
-          )
-          ceilingShape.closePath()
-          const ceiling = new THREE.Mesh(
-            new THREE.ExtrudeGeometry(ceilingShape, { depth: 0.018, bevelEnabled: false }),
-            ceilingMaterial,
-          )
-          ceiling.rotation.x = -Math.PI / 2
-          ceiling.position.y = model.referenceHeight - 0.018
-          ceiling.receiveShadow = true
-          ceilingGroup.add(ceiling)
-        }
+        const backing = new THREE.Mesh(floorJointGeometry(room.polygon), mat)
+        backing.rotation.x = -Math.PI / 2
+        backing.position.y = -0.003
+        backing.receiveShadow = true
+        ceilingGroup.add(backing)
+        const ceilingJoint = new THREE.Mesh(backing.geometry, ceilingMaterial)
+        ceilingJoint.rotation.x = -Math.PI / 2
+        ceilingJoint.position.y = model.referenceHeight
+        ceilingJoint.castShadow = true
+        ceilingJoint.receiveShadow = true
+        ceilingGroup.add(ceilingJoint)
+        // The structural ceiling remains when fitted furniture/soffits are hidden.
+        const ceiling = new THREE.Mesh(new THREE.ShapeGeometry(shape), ceilingMaterial)
+        ceiling.rotation.x = -Math.PI / 2
+        ceiling.position.y = model.referenceHeight - 0.018
+        ceiling.castShadow = ceiling.receiveShadow = true
+        ceilingGroup.add(ceiling)
       }
 
-      const inside = (x: number, z: number, polygon: [number, number][]) => {
-        let hit = false
-        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-          const [xi, zi] = polygon[i],
-            [xj, zj] = polygon[j]
-          if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit
-        }
-        return hit
-      }
       const barriers: { a: number[]; b: number[]; radius: number }[] = []
       for (const wall of model.walls) {
         const wallRoot = new THREE.Group()
@@ -621,7 +707,7 @@ export default function HomeModelScene(props: Props) {
           dz = wall.to[1] - wall.from[1]
         const length = Math.hypot(dx, dz),
           angle = -Math.atan2(dz, dx)
-        roomWalls.push({
+        const panel: (typeof roomWalls)[number] = {
           group: wallRoot,
           midpoint: new THREE.Vector2(
             (wall.from[0] + wall.to[0]) / 2,
@@ -630,7 +716,11 @@ export default function HomeModelScene(props: Props) {
           normal: new THREE.Vector2(dz / length, -dx / length),
           length,
           thickness: wall.thickness,
-        })
+          attached: [],
+          outlets: [],
+          caps: [],
+        }
+        roomWalls.push(panel)
         const segment = (start: number, end: number, bottom: number, top: number) => {
           if (end - start <= 0.001 || top - bottom <= 0.001) return
           const middle = (start + end) / 2,
@@ -648,16 +738,27 @@ export default function HomeModelScene(props: Props) {
             const tileRoom = model.rooms.find(
               (room) =>
                 room.wallFinish?.material === 'tile' &&
-                inside(x - (dz / length) * offset, z + (dx / length) * offset, room.polygon),
+                inside(
+                  x - (dz / length) * (offset + side * 0.06),
+                  z + (dx / length) * (offset + side * 0.06),
+                  room.polygon,
+                ),
             )
-            if (tileRoom)
-              box(
+            if (tileRoom) {
+              const tile = box(
                 wallRoot,
                 [end - start, top - bottom, 0.014],
                 [x - (dz / length) * offset, (bottom + top) / 2, z + (dx / length) * offset],
                 wallTileMaterial,
                 angle,
               )
+              // Register courses to the wall, not to each sub-panel around a window.
+              const vertices = tile.geometry.getAttribute('position')
+              const uv = tile.geometry.getAttribute('uv')
+              for (let i = 0; i < vertices.count; i++) {
+                uv.setXY(i, middle + vertices.getX(i), (bottom + top) / 2 + vertices.getY(i))
+              }
+            }
           }
           const cap = box(
             wallRoot,
@@ -667,7 +768,7 @@ export default function HomeModelScene(props: Props) {
             angle,
           )
           cap.castShadow = false
-          wallCaps.push({ mesh: cap, bottom, top, wall: wallRoot })
+          panel.caps.push({ mesh: cap, bottom, top })
           if (bottom === 0)
             for (const side of [-1, 1]) {
               const offset = side * (wall.thickness / 2 + 0.008)
@@ -723,48 +824,88 @@ export default function HomeModelScene(props: Props) {
               [0, -opening.height / 2 - 0.015, 0],
               trim,
             )
+            // Test both sides: an interior window borrows light from the adjoining space.
+            const sampleDistance = wall.thickness / 2 + 0.12
+            const inhabitedSides = [1, -1].filter((side) =>
+              model.rooms.some((room) =>
+                inside(
+                  frameGroup.position.x + Math.sin(angle) * sampleDistance * side,
+                  frameGroup.position.z + Math.cos(angle) * sampleDistance * side,
+                  room.polygon,
+                ),
+              ),
+            )
+            const roomSide = inhabitedSides[0] ?? 1
+            if (inhabitedSides.length === 1) {
+              // Daylight only, with no invented buildings or views beyond the glass.
+              const lightPanel = new THREE.Mesh(
+                new THREE.PlaneGeometry(opening.width, opening.height),
+                skyMaterial,
+              )
+              lightPanel.rotation.y = angle
+              lightPanel.position.copy(frameGroup.position)
+              lightPanel.translateZ(-roomSide * 0.017)
+              ceilingGroup.add(lightPanel)
+              const span = Math.sqrt(opening.width * opening.height)
+              const offset = -roomSide * Math.max(0.65, span * 0.6)
+              const position = frameGroup.position.clone()
+              position.x += Math.sin(angle) * offset
+              position.z += Math.cos(angle) * offset
+              windows.push({ position, span, weight: 0 })
+            }
             if (opening.treatment === 'slatted') {
-              // Window-local +Z is not always indoors (the corner window is reversed).
-              const sampleDistance = wall.thickness / 2 + 0.12
-              const roomSide =
-                [1, -1].find((side) =>
-                  model.rooms.some((room) =>
-                    inside(
-                      frameGroup.position.x + Math.sin(angle) * sampleDistance * side,
-                      frameGroup.position.z + Math.cos(angle) * sampleDistance * side,
-                      room.polygon,
-                    ),
-                  ),
-                ) ?? 1
               const blindDepth = roomSide * (wall.thickness / 2 + 0.04)
-              const slats = Math.ceil(opening.height / 0.07)
+              const raised = opening.raisedSide
+                ? (opening.raisedSide === 'right' ? 1 : -1) * roomSide
+                : 0
+              const openWidth = raised ? opening.width / divisions : 0
+              const center = (-raised * openWidth) / 2
+              const width = opening.width - openWidth
+              const slats = Math.ceil(opening.height / 0.048)
               for (let n = 0; n < slats; n++) {
                 const slat = box(
                   frameGroup,
-                  [opening.width - 0.04, 0.012, 0.065],
-                  [0, opening.height / 2 - ((n + 0.5) * opening.height) / slats, blindDepth],
+                  [width - 0.036, 0.005, 0.052],
+                  [center, opening.height * (0.5 - (n + 0.5) / slats), blindDepth],
                   blinds,
                 )
-                slat.rotation.x = roomSide * 0.45
+                slat.rotation.x = roomSide * 0.68
               }
-              for (const y of [-opening.height / 2 + 0.025, opening.height / 2 - 0.025])
+              if (raised) {
+                const edgeX = (raised * width) / 2
+                for (let n = 0; n < 6; n++)
+                  box(
+                    frameGroup,
+                    [openWidth - 0.04, 0.01, 0.054],
+                    [edgeX, opening.height / 2 - 0.042 - n * 0.012, blindDepth],
+                    blinds,
+                  )
+                for (const y of [-0.15, 0.13])
+                  box(
+                    frameGroup,
+                    [openWidth, 0.032, 0.047],
+                    [edgeX, opening.height * y, 0],
+                    edgeMaterial,
+                  )
+              }
+              for (const side of [-1, 1])
                 box(
                   frameGroup,
-                  [opening.width - 0.035, 0.05, 0.055],
-                  [0, y, blindDepth],
+                  [(side > 0 ? opening.width : width) - 0.035, 0.043, 0.055],
+                  [side > 0 ? 0 : center, side * (opening.height / 2 - 0.022), blindDepth],
                   blinds,
                   0,
                   0.004,
                 )
-              const tapes = Math.max(2, Math.round(opening.width / 0.65))
+              const tapes = Math.max(2, Math.round(width / 0.52))
               for (let n = 0; n < tapes; n++)
                 box(
                   frameGroup,
-                  [0.022, opening.height - 0.06, 0.006],
+                  [0.022, opening.height - 0.045, 0.006],
                   [
-                    (opening.width - 0.16) * (n / (tapes - 1) - 0.5),
+                    center + (width - 0.16) * (n / (tapes - 1) - 0.5),
                     0,
-                    blindDepth + roomSide * 0.038,
+                    blindDepth + roomSide * 0.025,
                   ],
                   blindTapes,
                 )
@@ -786,6 +927,7 @@ export default function HomeModelScene(props: Props) {
               trim,
             )
           }
+          batchStaticParts(frameGroup)
           last = opening.offset + opening.width
         }
         segment(last, length, 0, model.referenceHeight)
@@ -829,6 +971,51 @@ export default function HomeModelScene(props: Props) {
           }
         })
 
+      const sinkTop = (parent: Three.Group, w: number, d: number, top: number, kind: string) => {
+        const metal = kind === 'counter',
+          laundry = kind === 'laundry'
+        const drop = metal ? 0.15 : laundry ? 0.112 : 0.133
+        const x = laundry ? w * 0.093 : 0
+        const { bowl, aperture } = basinGeometry(w * (metal ? 0.68 : 0.65), d * 0.66, drop)
+        const worktop = new THREE.Shape()
+        const halfW = w / 2 + 0.007,
+          halfD = d / 2 + 0.016
+        worktop.moveTo(-halfW, -halfD)
+        worktop.lineTo(halfW, -halfD)
+        worktop.lineTo(halfW, halfD)
+        worktop.lineTo(-halfW, halfD)
+        worktop.closePath()
+        worktop.holes.push(
+          new THREE.Path(aperture.getPoints().map((p) => new THREE.Vector2(p.x + x, p.y))),
+        )
+        const slab = shapeExtrusion(parent, worktop, 0.035, [0, top - 0.002, 0], pale, 0.002)
+        slab.rotation.x = Math.PI / 2
+        const basin = new THREE.Mesh(bowl, metal ? steel : pale)
+        basin.position.set(x, top, 0)
+        basin.receiveShadow = basin.castShadow = true
+        parent.add(basin)
+        const bottom = top - drop
+        rod(parent, [x, bottom, 0], [x, bottom + 0.005, 0], 0.032, steel)
+        rod(parent, [x, bottom + 0.005, 0], [x, bottom + 0.006, 0], 0.023, dark)
+        const tap = metal ? steel : dark
+        const faucetX = metal ? w * 0.15 : x,
+          z = -d * 0.417
+        const arch = laundry ? 0.32 : metal ? 0.22 : 0.16
+        const tipX = faucetX + (metal ? -0.072 : 0.053)
+        const spout = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(faucetX, top, z),
+          new THREE.Vector3(faucetX, top + arch * 0.76, z),
+          new THREE.Vector3(faucetX + (tipX - faucetX) * 0.42, top + arch, z + d * 0.13),
+          new THREE.Vector3(tipX, top + arch * 0.88, z + d * 0.28),
+          new THREE.Vector3(tipX, top + arch * 0.73, z + d * 0.3),
+        ])
+        const neck = new THREE.Mesh(new THREE.TubeGeometry(spout, 24, 0.011, 10, false), tap)
+        neck.castShadow = true
+        parent.add(neck)
+        rod(parent, [faucetX, top, z], [faucetX, top + 0.08, z], 0.021, tap)
+        rod(parent, [faucetX, top + 0.05, z], [faucetX + 0.041, top + 0.05, z], 0.011, tap)
+        rod(parent, [faucetX + 0.041, top + 0.05, z], [faucetX + 0.041, top + 0.107, z], 0.005, tap)
+      }
       const furnitureFootprints: { position: number[]; size: number[]; rotation: number }[] = []
       for (const [index, item] of model.furniture.entries()) {
         const g = new THREE.Group()
@@ -838,6 +1025,40 @@ export default function HomeModelScene(props: Props) {
         furnitureGroup.add(g)
         furnitureMeshes.set(index, g)
         const [w, d, h] = item.size
+        // Match wall-mounted finishes geometrically. Never attach a transverse wall
+        // at a corner, or change the original footprint used for navigation.
+        if (
+          item.variant === 'wardrobe' ||
+          [
+            'curtain',
+            'airConditioner',
+            'hood',
+            'waterHeater',
+            'screen',
+            'mirror',
+            'door',
+            'sideboard',
+          ].includes(item.kind)
+        ) {
+          const support = supportingWall(roomWalls, ...item.position, g.rotation.y, w, d)
+          if (support) {
+            const unit = [index]
+            // The appliances on a fitted sideboard must not hang in the cutaway.
+            if (item.kind === 'sideboard') {
+              const facing = new THREE.Vector2(Math.sin(g.rotation.y), Math.cos(g.rotation.y))
+              for (const [i, other] of model.furniture.entries()) {
+                if (other.room !== item.room || !['airFryer', 'soyMilkMaker'].includes(other.kind))
+                  continue
+                const delta = new THREE.Vector2(...other.position).sub(
+                  new THREE.Vector2(...item.position),
+                )
+                if (Math.abs(delta.dot(facing)) < d / 2 && Math.abs(delta.cross(facing)) < w / 2)
+                  unit.push(i)
+              }
+            }
+            support.attached.push(unit)
+          }
+        }
         const elevation = item.elevation ?? 0,
           humanBottom = 0,
           humanTop = 1.82
@@ -872,48 +1093,72 @@ export default function HomeModelScene(props: Props) {
         const legs = (top: number, parent = g, width = w, depth = d) => {
           for (const x of [-width / 2 + 0.07, width / 2 - 0.07])
             for (const z of [-depth / 2 + 0.07, depth / 2 - 0.07])
-              rod(parent, [x, 0.02, z], [x * 0.92, top, z * 0.92], 0.022, wood)
+              rod(parent, [x, 0.003, z], [x * 0.92, top, z * 0.92], 0.022, wood)
         }
         if (item.kind === 'bed') {
-          rounded(g, [w, h * 0.42, d], [0, h * 0.26, 0], wood)
-          cushion(g, [w - 0.025, h * 0.36, d - 0.04], [0, h * 0.68, 0], linen, 8)
-          cushion(g, [w - 0.04, 0.055, d * 0.65], [0, h * 0.91, d * 0.16], upholstery, 14)
+          const low = item.variant === 'low'
+          const base = low ? 0.012 : h * 0.16
+          const mattressTop = h * 0.86
+          legs(base + 0.015)
+          box(g, [w, h * 0.48 - base, d], [0, (h * 0.48 + base) / 2, 0], wood, 0, 0.014)
+          cushion(g, [w - 0.052, h * 0.4, d - 0.052], [0, h * 0.66, 0], upholstery, 12)
+          const cover = bedding(item.variant === 'carved')
+          const duvet = new THREE.Mesh(duvetGeometry(w, d, low ? 0.056 : 0.088), cover)
+          duvet.position.y = mattressTop
+          duvet.castShadow = duvet.receiveShadow = true
+          g.add(duvet)
           if (item.variant !== 'low') {
             const headboardHeight = Math.max(0.95, h * 1.8)
             if (item.variant === 'carved') {
               const headboardShape = new THREE.Shape()
               headboardShape.moveTo(-w / 2, 0)
-              headboardShape.lineTo(-w / 2, headboardHeight * 0.58)
-              headboardShape.quadraticCurveTo(
-                -w / 2,
-                headboardHeight * 0.88,
-                -w * 0.28,
-                headboardHeight * 0.94,
+              headboardShape.lineTo(-w / 2, headboardHeight * 0.64)
+              headboardShape.bezierCurveTo(
+                -w * 0.39,
+                headboardHeight * 0.65,
+                -w * 0.39,
+                headboardHeight * 0.93,
+                -w * 0.266,
+                headboardHeight * 0.82,
               )
-              headboardShape.quadraticCurveTo(
-                0,
+              headboardShape.bezierCurveTo(
+                -w * 0.12,
                 headboardHeight * 1.1,
-                w * 0.28,
-                headboardHeight * 0.94,
+                w * 0.12,
+                headboardHeight * 1.1,
+                w * 0.266,
+                headboardHeight * 0.82,
               )
-              headboardShape.quadraticCurveTo(
+              headboardShape.bezierCurveTo(
+                w * 0.39,
+                headboardHeight * 0.93,
+                w * 0.39,
+                headboardHeight * 0.65,
                 w / 2,
-                headboardHeight * 0.88,
-                w / 2,
-                headboardHeight * 0.58,
+                headboardHeight * 0.64,
               )
               headboardShape.lineTo(w / 2, 0)
               headboardShape.closePath()
               shapeExtrusion(g, headboardShape, 0.085, [0, 0, -d / 2 + 0.04], wood, 0.008)
-              for (const x of [-w / 2 + 0.07, w / 2 - 0.07]) {
+              const inset = shapeExtrusion(
+                g,
+                headboardShape,
+                0.012,
+                [0, 0.02, -d / 2 + 0.132],
+                wood,
+                0.006,
+              )
+              inset.scale.set(0.952, 0.943, 1)
+              for (const x of [-w / 2 + 0.032, w / 2 - 0.032]) {
                 rod(
                   g,
-                  [x, 0.1, -d / 2 + 0.02],
-                  [x, headboardHeight * 0.92, -d / 2 + 0.02],
-                  0.027,
+                  [x, 0.1, -d / 2 + 0.087],
+                  [x, headboardHeight * 0.91, -d / 2 + 0.087],
+                  0.023,
                   wood,
                 )
-                sphere(g, [0.1, 0.13, 0.1], [x, headboardHeight * 0.98, -d / 2 + 0.02], wood)
+                sphere(g, [0.074, 0.095, 0.074], [x, headboardHeight * 0.92, -d / 2 + 0.087], wood)
+                sphere(g, [0.08, 0.045, 0.08], [x, headboardHeight * 0.75, -d / 2 + 0.087], wood)
               }
             } else
               rounded(
@@ -923,105 +1168,203 @@ export default function HomeModelScene(props: Props) {
                 wood,
               )
           }
-          for (const x of [-w / 4, w / 4])
-            cushion(g, [w * 0.36, 0.11, 0.37], [x, h + 0.02, -d * 0.29], linen, 4.5)
+          for (const side of [-1, 1]) {
+            const pillow = new THREE.Mesh(pillowGeometry(w * 0.45, 0.155, d * 0.224), cover)
+            pillow.position.set(
+              side * w * 0.233,
+              mattressTop + 0.063,
+              -d * (side > 0 ? 0.312 : 0.322),
+            )
+            pillow.rotation.set(0.115, side * 0.042, 0)
+            pillow.receiveShadow = pillow.castShadow = true
+            g.add(pillow)
+          }
         } else if (item.kind === 'sofa') {
-          const clearance = item.clearance ?? 0.12,
-            seat = item.seatHeight ?? h * 0.49,
-            armThickness = Math.min(0.07, w * 0.035),
-            inner = w - armThickness * 2 - 0.045,
-            seatThickness = Math.min(0.16, (seat - clearance) * 0.6),
-            baseHeight = seat - seatThickness - clearance - 0.055
-          rounded(g, [w - 0.06, 0.055, d - 0.08], [0, clearance + 0.0275, 0], wood)
-          legs(clearance)
-          if (baseHeight > 0)
+          const clearance = item.clearance ?? 0.105,
+            seat = item.seatHeight ?? h * 0.5,
+            paddedArms = !!item.finish,
+            arm = paddedArms ? Math.min(d * 0.24, w * 0.095) : 0.023,
+            inner = w - arm * 2
+          legs(clearance + 0.02)
+          if (paddedArms) {
+            const baseHeight = Math.min(0.085, (seat - clearance) * 0.32)
+            box(
+              g,
+              [w - 0.023, baseHeight, d - 0.045],
+              [0, clearance + baseHeight / 2, 0],
+              wood,
+              0,
+              0.012,
+            )
+            const thickness = seat - clearance - baseHeight
+            for (const side of [-1, 1]) {
+              const x = (side * (w - arm)) / 2
+              const armHeight = seat - clearance + (h - seat) * 0.26
+              cushion(
+                g,
+                [arm - 0.008, armHeight, d * 0.98],
+                [x, clearance + armHeight / 2, 0],
+                upholstery,
+                9,
+              )
+              box(
+                g,
+                [0.016, armHeight * 0.63, d * 0.77],
+                [side * (w / 2 - 0.008), clearance + armHeight * 0.315, d * 0.03],
+                wood,
+                0,
+                0.007,
+              )
+              cushion(
+                g,
+                [arm * 1.14, 0.13, d * 0.86],
+                [x * 0.987, clearance + armHeight + 0.035, -d * 0.06],
+                upholstery,
+                4.5,
+              )
+              cushion(
+                g,
+                [inner / 2 - 0.004, thickness, d * 0.84],
+                [(side * inner) / 4, seat - thickness / 2, -d * 0.08],
+                upholstery,
+                8,
+              )
+            }
+          } else {
+            // The convertible seat has a single upholstered nose and thin timber side panels.
             cushion(
               g,
-              [inner, baseHeight, d - 0.12],
-              [0, clearance + 0.055 + baseHeight / 2, 0],
+              [w - 0.006, seat - clearance, d * 0.96],
+              [0, (seat + clearance) / 2, -d * 0.02],
               upholstery,
               10,
             )
-          // The thin support and loose cushions have distinct silhouettes.
+            for (const side of [-1, 1]) {
+              const armHeight = (h - seat) * 0.65
+              box(
+                g,
+                [arm, armHeight, d * 0.67],
+                [(side * (w - arm)) / 2, seat + armHeight / 2 - 0.047, -d * 0.017],
+                wood,
+                0,
+                0.011,
+              )
+              for (const z of [-d * 0.24, d * 0.22])
+                sphere(g, [0.004, 0.011, 0.011], [(side * w) / 2, seat + 0.025, z], brass)
+            }
+          }
+          const backTop = paddedArms ? h - 0.08 : h
           cushion(
             g,
-            [inner, h - seat + 0.08, 0.075],
-            [0, (h + seat - 0.08) / 2, d / 2 - 0.0375],
+            [w - 0.025, backTop - seat + 0.09, d * 0.17],
+            [0, (backTop + seat - 0.09) / 2, d * 0.415],
             upholstery,
-            8,
+            9,
           )
-          const count = Math.max(2, Math.round(w / 0.85))
+          const count = Math.max(2, Math.round(w / 0.87))
           for (let n = 0; n < count; n++) {
-            const x = -inner / 2 + (inner * (n + 0.5)) / count
-            cushion(
-              g,
-              [inner / count - 0.018, seatThickness, d * 0.7],
-              [x, seat - seatThickness / 2, -d * 0.1],
-              upholstery,
-              7,
-            )
-            const backHeight = (h - seat) * 0.78
+            const x = inner * ((n + 0.5) / count - 0.5)
+            const backHeight = (h - seat) * (paddedArms ? 0.88 : 0.61)
+            if (!paddedArms) {
+              const loose = new THREE.Mesh(
+                pillowGeometry(inner / count - 0.006, d * 0.215, backHeight),
+                upholstery,
+              )
+              loose.position.set(x, seat + backHeight * 0.45, d * 0.225)
+              loose.rotation.set(-1.34, 0.032 * (n % 2 ? 1 : -1), 0)
+              loose.castShadow = loose.receiveShadow = true
+              g.add(loose)
+              continue
+            }
             const backCushion = cushion(
               g,
-              [inner / count - 0.025, backHeight, 0.17],
-              [x, seat + backHeight / 2 - 0.008, d * 0.27],
+              [inner / count - 0.012, backHeight, d * 0.25],
+              [x, seat + backHeight / 2 - 0.02, d * 0.216],
               upholstery,
-              4.5,
+              5.8,
             )
-            backCushion.rotation.x = 0.12
-          }
-          const armHeight = seat - clearance + (h - seat) * 0.48
-          for (const side of [-1, 1]) {
-            box(
+            backCushion.rotation.x = 0.19
+            backCushion.rotation.z = (n % 2 ? 1 : -1) * 0.023
+            cushion(
               g,
-              [armThickness, armHeight, d * 0.88],
-              [side * (w / 2 - armThickness / 2), clearance + armHeight / 2, 0],
-              wood,
-              0,
-              0.035,
+              [inner / count - 0.009, 0.115, d * 0.295],
+              [x, h - 0.0575, d * 0.347],
+              upholstery,
+              5,
             )
-            for (const z of [-d * 0.24, d * 0.24])
-              sphere(
-                g,
-                [0.005, 0.012, 0.012],
-                [side * (w / 2 - 0.003), clearance + armHeight * 0.3, z],
-                trim,
-              )
+          }
+          if (paddedArms) {
+            const pillow = new THREE.Mesh(pillowGeometry(0.38, 0.16, 0.365), linen)
+            pillow.position.set(inner * 0.33, seat + 0.15, -0.028)
+            pillow.rotation.set(-1.14, -0.21, 0.18)
+            pillow.castShadow = pillow.receiveShadow = true
+            g.add(pillow)
           }
         } else if (['desk', 'liftingDesk', 'table', 'dining'].includes(item.kind)) {
-          const topMaterial = item.kind === 'dining' ? pale : wood,
-            topThickness = 0.045
-          rounded(g, [w, topThickness, d], [0, h - topThickness / 2, 0], topMaterial)
-          // A thin front fascia keeps the desktop legible as a timber slab without widening it.
-          box(
-            g,
-            [w - 0.026, 0.014, 0.018],
-            [0, h - topThickness - 0.007, d / 2 - 0.009],
-            topMaterial,
-          )
+          const topMaterial = item.kind === 'dining' ? pale : wood
+          const topThickness = item.kind === 'liftingDesk' ? 0.032 : 0.042
+          box(g, [w, topThickness, d], [0, h - topThickness / 2, 0], topMaterial, 0, 0.006)
           if (item.kind === 'liftingDesk') {
             const spacing = item.legSpacing ?? w * 0.75
             for (const x of [-spacing / 2, spacing / 2]) {
-              box(g, [0.085, h - 0.05, 0.07], [x, (h - 0.05) / 2, 0], dark)
-              rounded(g, [0.095, 0.035, d * 0.8], [x, 0.035, 0], dark)
+              box(g, [0.085, h * 0.54, 0.078], [x, h * 0.27 + 0.029, 0], dark, 0, 0.006)
+              box(g, [0.074, h * 0.48, 0.065], [x, h * 0.74 - topThickness, 0], dark, 0, 0.005)
+              box(g, [0.095, 0.032, d * 0.8], [x, 0.016, 0], dark, 0, 0.01)
+              box(g, [0.12, 0.027, d * 0.7], [x, h - topThickness - 0.0135, 0], dark, 0, 0.005)
             }
-            box(g, [spacing, 0.065, 0.07], [0, h - 0.095, 0], dark)
-            rounded(g, [w * 0.36, 0.055, d * 0.22], [w * 0.15, h + 0.075, -d * 0.25], wood)
-            const monitorZ = -d * 0.28
-            box(g, [w * 0.36, 0.38, 0.03], [w * 0.15, h + 0.36, monitorZ + 0.014], dark)
-            box(g, [w * 0.33, 0.34, 0.004], [w * 0.15, h + 0.36, monitorZ + 0.031], screen)
-            box(g, [w * 0.33, 0.018, 0.005], [w * 0.15, h + 0.18, monitorZ + 0.0315], dark)
-            rod(g, [w * 0.15, h + 0.11, -d * 0.28], [w * 0.15, h + 0.23, -d * 0.28], 0.018, dark)
-            box(g, [0.31, 0.015, 0.22], [-w * 0.32, h + 0.015, 0], dark)
-            const laptop = box(g, [0.31, 0.2, 0.012], [-w * 0.32, h + 0.115, -0.105], screen)
-            laptop.rotation.x = -0.12
+            box(g, [spacing, 0.054, 0.07], [0, h - topThickness - 0.027, 0], dark)
+            const monitorX = w * 0.15,
+              monitorZ = -d * 0.25
+            box(g, [w * 0.36, 0.023, d * 0.24], [monitorX, h + 0.089, monitorZ], wood, 0, 0.005)
+            for (const side of [-1, 1]) {
+              box(
+                g,
+                [0.022, 0.078, d * 0.21],
+                [monitorX + side * w * 0.163, h + 0.039, monitorZ],
+                wood,
+              )
+            }
+            box(g, [0.19, 0.012, 0.14], [monitorX, h + 0.106, monitorZ], dark, 0, 0.005)
+            rod(g, [monitorX, h + 0.11, monitorZ], [monitorX, h + 0.32, monitorZ], 0.019, dark)
+            box(g, [w * 0.36, 0.385, 0.033], [monitorX, h + 0.36, monitorZ + 0.014], dark, 0, 0.009)
+            box(g, [w * 0.35, 0.356, 0.003], [monitorX, h + 0.365, monitorZ + 0.031], screen)
+            const laptopX = -w * 0.32
+            box(g, [0.31, 0.013, 0.22], [laptopX, h + 0.0065, 0], steel, 0, 0.004)
+            const laptop = box(g, [0.31, 0.2, 0.009], [laptopX, h + 0.109, -0.124], dark, 0, 0.004)
+            laptop.rotation.x = -0.18
+            const display = box(g, [0.299, 0.183, 0.002], [laptopX, h + 0.112, -0.119], screen)
+            display.rotation.x = laptop.rotation.x
+            box(g, [0.105, 0.001, 0.067], [laptopX, h + 0.0135, 0.062], applianceDark)
             for (const x of [-w * 0.11, w * 0.41]) {
-              rounded(g, [0.13, 0.24, 0.13], [x, h + 0.12, -d * 0.24], pale)
-              sphere(g, [0.09, 0.09, 0.015], [x, h + 0.09, -d * 0.24 + 0.068], screen)
+              const z = -d * 0.24
+              box(g, [0.13, 0.24, 0.13], [x, h + 0.12, z], pale, 0, 0.012)
+              for (const [y, radius] of [
+                [0.091, 0.046],
+                [0.19, 0.018],
+              ]) {
+                rod(g, [x, h + y, z + 0.064], [x, h + y, z + 0.07], radius, dark)
+                sphere(g, [radius, radius, 0.014], [x, h + y, z + 0.072], screen)
+              }
             }
-            box(g, [0.31, 0.014, 0.1], [w * 0.15, h + 0.015, d * 0.08], dark)
+            box(g, [0.31, 0.011, 0.115], [monitorX, h + 0.0055, d * 0.08], dark, 0, 0.004)
+            for (const [x, y, z] of [
+              [monitorX, 0.0135, d * 0.08],
+              [laptopX, 0.014, -0.04],
+            ]) {
+              for (let row = 0; row < 5; row++)
+                for (let col = 0; col < 14; col++) {
+                  const spacebar = row === 4 && col === 4
+                  box(
+                    g,
+                    [spacebar ? 0.118 : 0.018, 0.004, 0.016],
+                    [x + (col - (spacebar ? 4 : 6.5)) * 0.02, h + y, z + (row - 2) * 0.019],
+                    dark,
+                  )
+                  if (spacebar) col += 5
+                }
+            }
           } else {
-            legs(h - 0.04)
+            legs(h - topThickness + 0.005)
             if (item.kind === 'dining')
               for (const sign of [-1, 1])
                 for (const along of [-0.28, 0.28]) {
@@ -1036,6 +1379,7 @@ export default function HomeModelScene(props: Props) {
                   cushion(chair, [0.36, 0.055, 0.36], [0, 0.43, 0], fabric, 10)
                   rounded(chair, [0.36, 0.38, 0.045], [0, 0.65, 0.15], wood)
                   legs(0.43, chair, 0.36, 0.36)
+                  batchStaticParts(chair)
                   g.add(chair)
                   const cosine = Math.cos(g.rotation.y),
                     sine = Math.sin(g.rotation.y)
@@ -1091,38 +1435,76 @@ export default function HomeModelScene(props: Props) {
               wood,
             )
           for (const x of [-w / 2 + 0.06, w / 2 - 0.06])
-            for (const z of [-d / 2 + 0.04, d / 2 - 0.04])
-              sphere(g, [0.045, 0.06, 0.035], [x, 0.03, z], dark)
+            for (const z of [-d / 2 + 0.04, d / 2 - 0.04]) {
+              rod(g, [x, 0.04, z], [x, base + 0.005, z], 0.01, steel)
+              sphere(g, [0.045, 0.055, 0.035], [x, 0.0275, z], dark)
+            }
+          if (item.shelfContents === 'books') {
+            // Anonymous spines only. The changing contents are never separate assets.
+            const colors = [rust, dark, linen, applianceDark, white, olive]
+            const cell = innerWidth / cols
+            for (let row = 0; row < Math.min(2, rows); row++)
+              for (let col = row; col < cols; col++) {
+                const left = -innerWidth / 2 + col * cell + frame / 2
+                const y = base + frame + (row * innerHeight) / rows + (row ? frame / 2 : 0)
+                const step = (cell - frame) / 10
+                for (let i = 0; i < (row ? 7 : 9); i++) {
+                  const n = i * 5 + col * 2 + row
+                  const height = (innerHeight / rows - frame) * (0.72 + (n % 7) * 0.037)
+                  const x = left + (i + 0.5) * step
+                  const z = d * (0.04 + (n % 3) * 0.018)
+                  box(
+                    g,
+                    [step - 0.002, height, d * 0.69],
+                    [x, y + height / 2, z],
+                    colors[n % colors.length],
+                  )
+                  if (i % 3 !== 1)
+                    box(g, [step * 0.76, 0.006, 0.002], [x, y + height * 0.78, z + d * 0.345], pale)
+                }
+              }
+          }
         } else if (item.kind === 'coffee') {
-          sphere(g, [w, 0.055, d], [0, h - 0.025, 0], wood)
+          // A softly asymmetric oval with a flat top and a bevel.
+          const top = new THREE.Shape()
+          const edge = 0.009
+          for (let n = 0; n < 64; n++) {
+            const t = (Math.PI * 2 * n) / 64
+            const x = (w / 2 - edge) * Math.cos(t)
+            const z = (d / 2 - edge) * Math.sin(t) * (1 + 0.16 * Math.cos(t))
+            if (!n) top.moveTo(x, z)
+            else top.lineTo(x, z)
+          }
+          top.closePath()
+          const board = shapeExtrusion(g, top, 0.018, [0, h - 0.027, 0], wood, edge)
+          board.rotation.x = -Math.PI / 2
           const shape = new THREE.Shape()
-          shape.moveTo(-d * 0.42, 0.02)
-          shape.quadraticCurveTo(-d * 0.3, h * 0.5, -d * 0.31, h * 0.9)
-          shape.lineTo(d * 0.32, h * 0.9)
-          shape.quadraticCurveTo(d * 0.26, h * 0.35, d * 0.43, 0.02)
+          shape.moveTo(-d * 0.38, edge)
+          shape.quadraticCurveTo(-d * 0.32, h * 0.44, -d * 0.32, h - 0.04)
+          shape.lineTo(d * 0.32, h - 0.04)
+          shape.quadraticCurveTo(d * 0.31, h * 0.46, d * 0.38, edge)
           shape.closePath()
           const hole = new THREE.Path()
-          hole.moveTo(-d * 0.23, h * 0.18)
-          hole.lineTo(d * 0.23, h * 0.18)
-          hole.lineTo(d * 0.16, h * 0.69)
-          hole.lineTo(-d * 0.17, h * 0.69)
+          hole.moveTo(-d * 0.19, h * 0.12)
+          hole.quadraticCurveTo(-d * 0.31, h * 0.15, -d * 0.25, h * 0.52)
+          hole.quadraticCurveTo(-d * 0.22, h * 0.81, -d * 0.18, h * 0.82)
+          hole.lineTo(d * 0.22, h * 0.82)
+          hole.quadraticCurveTo(d * 0.21, h * 0.62, d * 0.26, h * 0.44)
+          hole.quadraticCurveTo(d * 0.28, h * 0.1, d * 0.18, h * 0.12)
           hole.closePath()
           shape.holes.push(hole)
-          const support = new THREE.Mesh(
-            new THREE.ExtrudeGeometry(shape, {
-              depth: w * 0.66,
-              bevelEnabled: true,
-              bevelSegments: 2,
-              steps: 1,
-              bevelSize: 0.008,
-              bevelThickness: 0.008,
-            }),
-            wood,
-          )
-          support.rotation.y = Math.PI / 2
-          support.position.x = -w * 0.33
-          support.castShadow = true
-          g.add(support)
+          for (const side of [-1, 1]) {
+            const support = shapeExtrusion(
+              g,
+              shape,
+              0.038,
+              [0, 0, side * d * 0.226 - 0.019],
+              wood,
+              edge,
+            )
+            support.scale.x = w / d
+            support.rotation.y = side * 0.11
+          }
         } else if (item.kind === 'rug') {
           rounded(g, [w, h, d], [0, h / 2 + 0.004, 0], fabric).userData.walkSurface = true
         } else if (item.kind === 'screen') {
@@ -1167,20 +1549,10 @@ export default function HomeModelScene(props: Props) {
                 )
             }
           } else {
-            const chairFrame = dark
-            rounded(g, [w * 0.78, 0.08, d * 0.67], [0, h * 0.4, 0], chairFrame)
-            const backWidth = w * 0.78,
-              backHeight = h * 0.52,
-              backDepth = 0.065,
-              backCenterY = h * 0.7,
-              backCenterZ = d * 0.32,
-              frameThickness = Math.min(0.035, w * 0.055),
-              innerWidth = backWidth - frameThickness * 2,
-              innerHeight = backHeight - frameThickness * 2,
-              backSurface = backDepth / 2
+            cushion(g, [w * 0.78, 0.085, d * 0.7], [0, h * 0.4, 0], dark, 5)
             const backFrame = new THREE.Group()
-            backFrame.position.set(0, backCenterY, backCenterZ)
-            backFrame.rotation.x = 0.1
+            backFrame.position.set(0, h * 0.65, d * 0.31)
+            backFrame.rotation.x = 0.14
             g.add(backFrame)
             const backOutline = (width: number, height: number) => {
               const x = width / 2,
@@ -1197,35 +1569,46 @@ export default function HomeModelScene(props: Props) {
               outline.quadraticCurveTo(-x * 0.82, -y, -x * 0.68, -y)
               return outline
             }
-            const outerBack = backOutline(backWidth, backHeight),
-              innerBack = backOutline(innerWidth, innerHeight)
-            outerBack.holes.push(innerBack)
-            shapeExtrusion(
-              backFrame,
-              outerBack,
-              backDepth,
-              [0, 0, -backDepth / 2],
-              chairFrame,
-              0.004,
-            )
-            shapeExtrusion(backFrame, innerBack, 0.012, [0, 0, backSurface - 0.018], screen)
-            rounded(
-              backFrame,
-              [w * 0.46, h * 0.1, 0.018],
-              [0, h * 0.63 - backCenterY, backSurface + 0.008],
-              chairFrame,
-            )
-            rod(g, [0, 0.08, 0], [0, h * 0.4, 0], 0.03, chairFrame)
+            const meshPanel = (width: number, height: number, y: number, rim: number) => {
+              const frame = backOutline(width, height)
+              const inset = backOutline(width - 2 * rim, height - 2 * rim)
+              frame.holes.push(inset)
+              shapeExtrusion(backFrame, frame, 0.022, [0, y, -0.011], dark, 0.004)
+              const net = new THREE.Mesh(new THREE.ShapeGeometry(inset), meshFabric)
+              net.position.y = y
+              backFrame.add(net)
+            }
+            meshPanel(w * 0.78, h * 0.39, 0, 0.025)
+            meshPanel(w * 0.54, h * 0.125, h * 0.282, 0.016)
+            box(backFrame, [0.045, h * 0.085, 0.024], [0, h * 0.208, 0.008], dark, 0, 0.006)
+            // Rear lumbar brace and seat mount, visible through the mesh.
+            for (const side of [-1, 1]) {
+              rod(
+                backFrame,
+                [0, -h * 0.22, 0.015],
+                [side * w * 0.19, -h * 0.042, 0.024],
+                0.014,
+                dark,
+              )
+              rod(
+                g,
+                [side * w * 0.24, h * 0.37, 0.04],
+                [side * w * 0.24, h * 0.54, d * 0.3],
+                0.016,
+                dark,
+              )
+              rod(g, [side * w * 0.32, h * 0.38, 0], [side * w * 0.43, h * 0.56, 0], 0.015, dark)
+              rounded(g, [0.064, 0.031, d * 0.39], [side * w * 0.43, h * 0.56, 0], dark)
+            }
+            rounded(backFrame, [w * 0.59, 0.052, 0.038], [0, -h * 0.04, 0.024], dark)
+            rod(g, [0, 0.1, 0], [0, h * 0.36, 0], 0.024, steel)
+            rod(g, [0, h * 0.24, 0], [0, h * 0.4, 0], 0.032, dark)
             for (let n = 0; n < 5; n++) {
               const angle = (n * Math.PI * 2) / 5,
-                x = Math.cos(angle) * w * 0.48,
+                x = Math.cos(angle) * w * 0.44,
                 z = Math.sin(angle) * d * 0.42
-              rod(g, [0, 0.13, 0], [x, 0.07, z], 0.018, chairFrame)
-              sphere(g, [0.05, 0.07, 0.05], [x, 0.035, z], chairFrame)
-            }
-            for (const x of [-w * 0.47, w * 0.47]) {
-              rod(g, [x, h * 0.4, 0], [x, h * 0.56, 0], 0.016, chairFrame)
-              rounded(g, [0.065, 0.035, d * 0.4], [x, h * 0.56, 0], chairFrame)
+              rod(g, [0, 0.13, 0], [x, 0.062, z], 0.014, steel)
+              sphere(g, [0.05, 0.07, 0.05], [x, 0.035, z], dark)
             }
           }
         } else if (item.kind === 'computer' || item.kind === 'drawer') {
@@ -1306,80 +1689,129 @@ export default function HomeModelScene(props: Props) {
             box(g, [w * 0.68, 0.008, 0.008], [0, h * (0.34 + n * 0.07), d / 2 + 0.008], trim)
           sphere(g, [0.035, 0.035, 0.025], [-w * 0.36, h * 0.72, d / 2 + 0.012], pale)
         } else if (item.kind === 'laundry') {
-          const counterHeight = h * 0.4,
-            upperHeight = h * 0.3,
-            upperBottom = h * 0.7
+          const counterHeight = h * 0.41,
+            upperBottom = h * 0.71
           const leftWidth = w * 0.34,
-            machineWidth = w * 0.62,
-            sinkWidth = w * 0.7,
-            gap = w * 0.02
-          const leftX = -w / 2 + leftWidth / 2,
-            machineX = leftX + leftWidth / 2 + gap + machineWidth / 2,
-            sinkX = w * 0.12
+            machineWidth = w * 0.62
+          const leftX = (leftWidth - w) / 2,
+            machineX = w * 0.17
+          const machineHeight = counterHeight - 0.125
           box(g, [w, counterHeight, 0.025], [0, counterHeight / 2, -d / 2 + 0.0125], white)
-          rounded(g, [w, 0.06, d + 0.035], [0, counterHeight + 0.03, 0], white)
+          box(g, [leftWidth, machineHeight, d * 0.93], [leftX, machineHeight / 2, 0], white)
           box(
             g,
-            [leftWidth, counterHeight * 0.88, d * 0.92],
-            [leftX, counterHeight * 0.44, 0],
+            [leftWidth - 0.019, machineHeight - 0.09, 0.018],
+            [leftX, machineHeight / 2 + 0.031, d * 0.482],
+            white,
+            0,
+            0.004,
+          )
+          box(g, [w, 0.085, 0.025], [0, counterHeight - 0.0795, d / 2], white)
+          sinkTop(g, w, d, counterHeight, item.kind)
+          box(
+            g,
+            [machineWidth, machineHeight, d * 0.952],
+            [machineX, machineHeight / 2, 0],
+            applianceDark,
+            0,
+            0.013,
+          )
+          const front = d * 0.477
+          box(
+            g,
+            [machineWidth - 0.012, machineHeight * 0.128, 0.014],
+            [machineX, machineHeight * 0.924, front],
+            screen,
+            0,
+            0.005,
+          )
+          box(
+            g,
+            [machineWidth * 0.26, 0.004, 0.006],
+            [machineX - machineWidth * 0.32, machineHeight * 0.91, front + 0.009],
+            steel,
+          )
+          const drumRadius = Math.min(machineWidth * 0.39, machineHeight * 0.31),
+            drumY = machineHeight * 0.47
+          for (const [radius, thickness, surface] of [
+            [1, 0.017, steel],
+            [0.889, 0.036, dark],
+            [0.746, 0.013, steel],
+          ] as const) {
+            const rim = new THREE.Mesh(
+              new THREE.TorusGeometry(drumRadius * radius, thickness, 8, 48),
+              surface,
+            )
+            rim.position.set(machineX, drumY, front + 0.026)
+            rim.castShadow = rim.receiveShadow = true
+            g.add(rim)
+          }
+          sphere(
+            g,
+            [drumRadius * 1.56, drumRadius * 1.56, 0.084],
+            [machineX, drumY, front + 0.006],
+            screen,
+          )
+          const upperHeight = h - upperBottom
+          const upperUnit = new THREE.Group()
+          g.add(upperUnit)
+          overheadUnits.push({ group: upperUnit, top: h + elevation, index })
+          box(
+            upperUnit,
+            [w, upperHeight, d * 0.77],
+            [0, upperBottom + upperHeight / 2, -d * 0.115],
             white,
           )
-          rounded(
-            g,
-            [machineWidth, counterHeight * 0.88, d * 0.94],
-            [machineX, counterHeight * 0.44, 0],
-            dark,
-          )
-          const drumRadius = Math.min(machineWidth * 0.36, counterHeight * 0.3)
-          const drum = new THREE.Mesh(
-            new THREE.CylinderGeometry(drumRadius, drumRadius, 0.018, 32),
-            dark,
-          )
-          drum.rotation.x = Math.PI / 2
-          drum.position.set(machineX, counterHeight * 0.47, d / 2 + 0.02)
-          drum.castShadow = true
-          g.add(drum)
-          const drumRing = new THREE.Mesh(
-            new THREE.TorusGeometry(drumRadius * 0.82, 0.018, 8, 32),
-            pale,
-          )
-          drumRing.position.set(machineX, counterHeight * 0.47, d / 2 + 0.035)
-          g.add(drumRing)
-          box(g, [w, upperHeight, d], [0, upperBottom + upperHeight / 2, 0], white)
-          for (const x of [-w / 6, w / 6])
+          for (const x of [-w / 3, 0, w / 3])
             box(
-              g,
-              [0.008, upperHeight * 0.96, 0.018],
-              [x, upperBottom + upperHeight / 2, d / 2 + 0.01],
-              trim,
+              upperUnit,
+              [w / 3 - 0.005, upperHeight, 0.019],
+              [x, upperBottom + upperHeight / 2, d * 0.27 + 0.01],
+              white,
             )
-          box(g, [w, 0.035, d], [0, upperBottom - h * 0.075, 0], white)
-          rounded(g, [sinkWidth * 0.82, 0.024, d * 0.62], [sinkX, counterHeight + 0.065, 0], dark)
-          rounded(g, [sinkWidth * 0.68, 0.022, d * 0.5], [sinkX, counterHeight + 0.08, 0], pale)
+          const shelfY = upperBottom - h * 0.093
+          box(upperUnit, [w, 0.021, d * 0.8], [0, shelfY, -d * 0.1], white)
+          for (const side of [-1, 1])
+            box(
+              upperUnit,
+              [0.022, upperBottom - shelfY, d * 0.8],
+              [side * (w / 2 - 0.011), (upperBottom + shelfY) / 2, -d * 0.1],
+              white,
+            )
+          const hangingY = shelfY - 0.069
+          for (const x of [-w * 0.477, w * 0.477])
+            rod(upperUnit, [x, hangingY, d * 0.26], [x, shelfY, d * 0.26], 0.011, steel)
           rod(
-            g,
-            [sinkX, counterHeight + 0.07, -d * 0.34],
-            [sinkX, counterHeight + 0.22, -d * 0.34],
+            upperUnit,
+            [-w * 0.48, hangingY, d * 0.26],
+            [w * 0.48, hangingY, d * 0.26],
             0.012,
-            dark,
+            steel,
           )
-          rod(
-            g,
-            [sinkX, counterHeight + 0.22, -d * 0.34],
-            [sinkX, counterHeight + 0.22, -d * 0.16],
-            0.012,
-            dark,
-          )
-          const hangingY = upperBottom - h * 0.115
-          rod(g, [-w * 0.42, hangingY, d * 0.4], [w * 0.42, hangingY, d * 0.4], 0.012, dark)
+          batchStaticParts(upperUnit)
         } else if (item.kind === 'mirror') {
           box(g, [w, h, d], [0, h / 2, 0], white)
-          for (const x of [-w / 3, 0, w / 3]) {
-            box(g, [w / 3 - 0.014, h * 0.88, 0.012], [x, h * 0.48, d / 2 + 0.012], glassMaterial)
-            if (x !== w / 3)
-              box(g, [0.012, h * 0.88, 0.018], [x + w / 6, h * 0.48, d / 2 + 0.022], dark)
-          }
-          box(g, [w * 0.9, 0.035, 0.035], [0, h * 0.95, d / 2 + 0.026], pale)
+          const front = d / 2 + 0.008
+          // One planar reflection spans all three doors. Their joints are separate trim.
+          box(g, [w, h - 0.024, 0.007], [0, h / 2, d / 2 + 0.0035], steel)
+          const face = new Reflector(new THREE.PlaneGeometry(w, h - 0.024), {
+            color: readColor('mirror'),
+            textureWidth: 768,
+            textureHeight: 768,
+            multisample: 0,
+          })
+          face.position.set(0, h / 2, front)
+          face.visible = false
+          g.add(face)
+          mirrors.push({ room: item.room, face })
+          for (const x of [-w / 6, w / 6])
+            box(g, [0.003, h - 0.024, 0.004], [x, h / 2, front + 0.002], dark)
+          const strip = material(
+            'ceramic',
+            { emissive: readColor('light'), emissiveIntensity: 1.25 },
+            false,
+          )
+          box(g, [w, 0.012, 0.016], [0, h - 0.007, front], strip)
         } else if (item.kind === 'shower') {
           box(g, [w, 0.035, d], [0, 0.018, 0], pale)
           box(g, [0.025, h, d * 0.9], [-w / 2 + 0.018, h / 2, 0], glassMaterial)
@@ -1497,14 +1929,16 @@ export default function HomeModelScene(props: Props) {
                   const up = row / rows,
                     relax = (1 - up) ** 2,
                     phase =
-                      across * pleats * Math.PI * 2 + 0.13 * relax * Math.sin(across * Math.PI),
+                      across * pleats * Math.PI * 2 +
+                      (0.13 + 0.65 * relax) * Math.sin(across * 9 + 1.4 * up),
                     x =
                       -w / 2 +
                       w * across +
-                      w * 0.008 * Math.sin(across * Math.PI) * Math.sin(up * Math.PI),
-                    y = h * up + 0.008 * (1 - up) ** 6 * (0.5 + Math.cos(phase) / 2),
+                      w * 0.02 * Math.sin(across * Math.PI) * Math.sin(up * Math.PI),
+                    y = h * up + 0.014 * (1 - up) ** 6 * (0.5 + Math.cos(phase) / 2),
                     z =
-                      ((Math.cos(phase) * (foldDepth - thickness)) / 2) * (0.82 + 0.18 * relax) +
+                      ((Math.cos(phase) * (foldDepth - thickness)) / 2) *
+                        (0.85 + 0.15 * Math.sin(13 * across + up)) +
                       side +
                       layerOffset
                   positions.push(x, y, z)
@@ -1549,8 +1983,11 @@ export default function HomeModelScene(props: Props) {
             pleatedGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
             pleatedGeometry.setIndex(indices)
             pleatedGeometry.computeVertexNormals()
-            const pleatedCurtain = new THREE.Mesh(pleatedGeometry, upholstery)
-            pleatedCurtain.castShadow = true
+            const pleatedCurtain = new THREE.Mesh(
+              pleatedGeometry,
+              item.finish === 'linen' ? sheer : drape,
+            )
+            pleatedCurtain.castShadow = item.finish !== 'linen'
             pleatedCurtain.receiveShadow = true
             g.add(pleatedCurtain)
             box(g, [w + 0.06, 0.02, 0.04], [0, h, 0], dark)
@@ -1562,29 +1999,54 @@ export default function HomeModelScene(props: Props) {
           for (const z of [-d / 2 + band / 2, d / 2 - band / 2])
             box(g, [w, h, band], [0, h / 2, z], white)
           box(g, [w, 0.06, d], [0, h + 0.03, 0], white)
+          const lens = material(
+            'ceramic',
+            { emissive: readColor('downlight'), emissiveIntensity: 1.1 },
+            false,
+          )
           for (const z of [-d * 0.33, 0, d * 0.33])
-            for (const x of [-w / 2 + band / 2, w / 2 - band / 2])
-              sphere(g, [0.08, 0.008, 0.08], [x, -0.004, z], pale)
+            for (const x of [-w / 2 + band / 2, w / 2 - band / 2]) {
+              sphere(g, [0.08, 0.008, 0.08], [x, -0.004, z], lens)
+              const beam = new THREE.SpotLight(readColor('downlight'), 0.78, 2.6, 0.65, 0.85)
+              beam.position.set(x, -0.018, z).applyEuler(g.rotation).add(g.position)
+              beam.target.position.copy(beam.position)
+              beam.target.position.y = 0
+              downlights.add(beam, beam.target)
+            }
           for (let n = 0; n < 5; n++)
             box(g, [w * 0.55, 0.005, 0.012], [0, -0.006, d / 2 - 0.18 + n * 0.024], dark)
         } else if (item.kind === 'pendant') {
-          rod(g, [0, h, 0], [0, h * 0.38, 0], 0.017, dark)
-          sphere(g, [0.14, 0.024, 0.14], [0, h - 0.012, 0], dark)
+          const mount = Math.max(h, model.referenceHeight - elevation - 0.018)
+          rod(g, [0, mount, 0], [0, h * 0.15, 0], 0.006, dark)
+          sphere(g, [0.138, 0.08, 0.138], [0, mount - 0.017, 0], dark)
           if (item.variant === 'amber') {
             sphere(g, [w * 0.52, h * 0.35, d * 0.52], [0, h * 0.2, 0], warmGlass)
             sphere(g, [w * 0.26, h * 0.14, d * 0.26], [0, h * 0.2, 0], pale)
           } else {
-            for (let n = 0; n < 8; n++) {
-              const angle = (n * Math.PI) / 4
-              const petal = sphere(
-                g,
-                [w * 0.34, h * 0.2, d * 0.22],
-                [Math.cos(angle) * w * 0.22, h * 0.2, Math.sin(angle) * d * 0.22],
-                white,
+            // One continuous fluted glass shade. Twist each lobe toward the lower finial.
+            const globe = new THREE.SphereGeometry(1, 80, 18)
+            const points = globe.getAttribute('position')
+            for (let n = 0; n < points.count; n++) {
+              const x = points.getX(n),
+                y = points.getY(n),
+                z = points.getZ(n)
+              const flute = Math.cos(10 * Math.atan2(z, x) + 2.3 * y)
+              const radius = 0.459 + 0.04 * flute
+              points.setXYZ(
+                n,
+                x * w * radius,
+                y * w * (0.129 + 0.046 * flute * (1 - y * y)),
+                z * d * radius,
               )
-              petal.rotation.y = -angle
             }
-            sphere(g, [w * 0.24, h * 0.12, d * 0.24], [0, h * 0.2, 0], pale)
+            globe.computeVertexNormals()
+            const shade = new THREE.Mesh(globe, pale)
+            shade.position.y = w * 0.32
+            shade.castShadow = shade.receiveShadow = true
+            g.add(shade)
+            rod(g, [0, w * 0.49, 0], [0, w * 0.066, 0], 0.009, dark)
+            sphere(g, [0.06, 0.062, 0.06], [0, w * 0.5, 0], dark)
+            sphere(g, [0.054, 0.08, 0.054], [0, w * 0.078, 0], dark)
           }
         } else if (item.kind === 'flushLight') {
           const square = item.variant === 'square'
@@ -1637,13 +2099,28 @@ export default function HomeModelScene(props: Props) {
           sphere(g, [w * 0.65, h * 0.65, d * 0.67], [0, h * 0.33, d * 0.06], pale)
           sphere(g, [w, 0.08, d * 0.77], [0, h, d * 0.06], pale)
         } else if (item.kind === 'refrigerator') {
-          rounded(g, [w, h, d], [0, h / 2, 0], white)
-          const lowerTop = h * 0.34
-          box(g, [w - 0.02, 0.008, 0.012], [0, lowerTop, d / 2 + 0.004], dark)
-          box(g, [0.008, h - lowerTop - 0.02, 0.012], [0, (lowerTop + h) / 2, d / 2 + 0.004], dark)
-          for (const x of [-w * 0.34, w * 0.34])
-            box(g, [0.018, h * 0.3, 0.03], [x, lowerTop + h * 0.18, d / 2 + 0.012], dark)
-          box(g, [0.018, h * 0.23, 0.03], [w * 0.34, h * 0.15, d / 2 + 0.012], dark)
+          const lowerTop = h * 0.35,
+            front = d / 2 - 0.026
+          box(g, [w, h, d - 0.052], [0, h / 2, -0.026], white, 0, 0.012)
+          box(g, [w - 0.014, h - 0.02, 0.012], [0, h / 2, front - 0.025], steel)
+          for (const side of [-1, 1])
+            box(
+              g,
+              [w / 2 - 0.004, h - lowerTop - 0.012, 0.052],
+              [(side * w) / 4, (lowerTop + h) / 2 + 0.006, front],
+              pale,
+              0,
+              0.007,
+            )
+          for (const ratio of [0.25, 0.75])
+            box(
+              g,
+              [w - 0.003, lowerTop / 2 - 0.021, 0.052],
+              [0, lowerTop * ratio, front],
+              pale,
+              0,
+              0.008,
+            )
         } else if (item.kind === 'sideboard') {
           const baseTop = h * 0.28,
             topThickness = 0.026,
@@ -1656,7 +2133,12 @@ export default function HomeModelScene(props: Props) {
           for (let n = 0; n < 3; n++) {
             const x = -w / 2 + (w * (n + 0.5)) / 3
             box(g, [w / 3 - 0.008, baseTop - 0.04, 0.025], [x, baseTop / 2, front], white)
-            sphere(g, [0.055, 0.055, 0.055], [x, baseTop * 0.56, front + 0.026], brass)
+            sphere(
+              g,
+              [0.03, 0.03, 0.031],
+              [x + (n === 2 ? -1 : 1) * (w / 6 - 0.043), baseTop - 0.061, front + 0.023],
+              brass,
+            )
           }
           box(
             g,
@@ -1768,33 +2250,54 @@ export default function HomeModelScene(props: Props) {
           rod(g, [handleEnd, h * 0.5, 0], [handleEnd, h * 0.68, 0], handleRadius, pale)
           rod(g, [handleEnd, h * 0.68, 0], [handleStart, h * 0.68, 0], handleRadius, pale)
         } else if (item.kind === 'cabinet' && item.variant === 'wardrobe') {
-          const base = h * 0.08,
-            drawerTop = h * 0.34,
-            front = d / 2 + 0.014
+          const base = 0.068,
+            front = d / 2 + 0.012
+          const corner = model.furniture.some(
+            (other) =>
+              other.room === item.room &&
+              other.variant === 'wardrobe' &&
+              Math.abs(Math.sin((other.rotation ?? 0) - g.rotation.y)) > 0.99,
+          )
+          const doors = corner
+            ? Math.max(2, Math.round(w / 0.46))
+            : 2 * Math.max(1, Math.round(w / 0.82))
+          const width = w / doors
+          const drawerTop = h * (corner ? 0.36 : 0.26),
+            upper = corner ? h : h * 0.8
+          const knob = (x: number, y: number) =>
+            sphere(g, [0.028, 0.028, 0.03], [x, y, front + 0.021], brass)
           box(g, [w, h, d], [0, h / 2, 0], white)
-          box(g, [w - 0.012, h - 0.018, 0.002], [0, h / 2, d / 2 + 0.001], cabinetRecess)
-          const doors = Math.max(2, Math.round(w / 0.62))
+          box(g, [w - 0.005, h - base, 0.002], [0, (h + base) / 2, d / 2 + 0.001], cabinetRecess)
           for (let n = 0; n < doors; n++) {
-            const x = -w / 2 + (w * (n + 0.5)) / doors
-            box(
-              g,
-              [w / doors - 0.008, h - drawerTop - 0.05, 0.025],
-              [x, (drawerTop + h) / 2, front],
-              white,
-            )
-            sphere(
-              g,
-              [0.052, 0.052, 0.052],
-              [x + (n % 2 ? -0.06 : 0.06), (drawerTop + h) / 2, front + 0.03],
-              brass,
-            )
+            const x = width * (n + 0.5) - w / 2
+            const handle = x + (n % 2 || n === doors - 1 ? -1 : 1) * (width / 2 - 0.038)
+            const drawers = n >= doors - 2 && doors % 2 === 0
+            const bottom = drawers || corner ? drawerTop : base
+            const panel = (from: number, to: number) =>
+              box(g, [width - 0.004, to - from - 0.004, 0.021], [x, (from + to) / 2, front], white)
+            panel(bottom, upper)
+            knob(handle, corner ? drawerTop + 0.045 : h * 0.46)
+            if (upper !== h) {
+              panel(upper, h)
+              knob(handle, upper + 0.045)
+            }
+            if (!drawers && corner) {
+              panel(base, bottom)
+              knob(handle, bottom - 0.045)
+            }
+            if (drawers && n === doors - 1) {
+              for (const ratio of [0.25, 0.75]) {
+                const y = base + (drawerTop - base) * ratio
+                box(
+                  g,
+                  [width * 2 - 0.005, (drawerTop - base) / 2 - 0.005, 0.021],
+                  [x - width / 2, y, front],
+                  white,
+                )
+                knob(x - width / 2, y)
+              }
+            }
           }
-          for (let n = 0; n < 3; n++) {
-            const y = base + ((drawerTop - base) * (n + 0.5)) / 3
-            box(g, [w - 0.018, (drawerTop - base) / 3 - 0.008, 0.025], [0, y, front], white)
-            sphere(g, [0.052, 0.052, 0.052], [0, y, front + 0.03], brass)
-          }
-          rounded(g, [w + 0.014, 0.045, d + 0.016], [0, h - 0.0225, 0], white)
         } else if (item.kind === 'cabinet' && item.variant === 'shoe') {
           const base = h * 0.08,
             front = d / 2 + 0.014,
@@ -1814,7 +2317,8 @@ export default function HomeModelScene(props: Props) {
           for (const y of [nicheBottom, nicheTop])
             box(g, [nicheWidth, 0.025, d], [nicheX, y, 0], wood)
           for (const x of [-w / 2 + 0.02, 0, w / 2 - 0.02])
-            box(g, [0.04, usable, d], [x, base + usable / 2, 0], white)
+            box(g, [0.04, usable - 0.04, d], [x, base + usable / 2, 0], white)
+          for (const y of [base + 0.01, h - 0.01]) box(g, [w, 0.02, d], [0, y, 0], white)
           for (const [x, bottom, top] of [
             [doorX, base, nicheTop],
             [doorX, nicheTop, h],
@@ -1834,204 +2338,67 @@ export default function HomeModelScene(props: Props) {
           for (const x of [-w / 2 + 0.05, w / 2 - 0.05])
             box(g, [0.05, base, d], [x, base / 2, 0], white)
         } else {
-          const sink = item.fixture === 'sink'
+          const sink = item.fixture === 'sink' || item.kind === 'basin'
+          const bottom = item.kind === 'basin' ? h * 0.27 : 0
+          const bodyHeight = h - bottom - 0.039
+          const center = bottom + bodyHeight / 2
           if (sink) {
-            const bodyHeight = h - 0.06,
-              panel = Math.min(0.04, w * 0.04)
-            // Leave the under-sink cabinet open at the top so the bowl can drop into it.
-            box(g, [panel, bodyHeight, d], [-w / 2 + panel / 2, bodyHeight / 2, 0], finish)
-            box(g, [panel, bodyHeight, d], [w / 2 - panel / 2, bodyHeight / 2, 0], finish)
+            // Keep the carcass open under the worktop so the bowl can drop into it.
+            const panel = Math.min(0.03, w * 0.04)
+            for (const side of [-1, 1])
+              box(g, [panel, bodyHeight, d], [(side * (w - panel)) / 2, center, 0], finish)
+            box(g, [w - panel * 2, bodyHeight, panel], [0, center, -d / 2 + panel / 2], finish)
+            box(g, [w - panel * 2, panel, d - panel], [0, bottom + panel / 2, 0], finish)
+            sinkTop(g, w, d, h, item.kind)
+          } else {
+            box(g, [w, bodyHeight, d], [0, center, 0], finish)
             box(
               g,
-              [w - panel * 2, bodyHeight, panel],
-              [0, bodyHeight / 2, -d / 2 + panel / 2],
-              finish,
+              [w + 0.012, 0.039, d + 0.022],
+              [0, h - 0.0195, 0.009],
+              item.kind === 'cabinet' ? finish : pale,
+              0,
+              0.006,
             )
-            box(g, [w - panel * 2, panel, d - panel], [0, panel / 2, 0], finish)
-          } else {
-            box(g, [w, h - 0.06, d], [0, (h - 0.06) / 2, 0], finish)
           }
           const doors = Math.max(2, Math.round(w / 0.48))
+          const recessed = item.kind === 'counter' && d > 0.35
           for (let n = 0; n < doors; n++) {
-            const x = -w / 2 + (w * (n + 0.5)) / doors
-            box(g, [w / doors - 0.007, h - 0.09, 0.022], [x, h / 2, d / 2 + 0.012], finish)
-            if (item.kind === 'cabinet')
-              box(
-                g,
-                [0.007, 0.16, 0.015],
-                [x + (w / doors) * 0.33, Math.min(h * 0.55, 1.1), d / 2 + 0.03],
-                dark,
-              )
-          }
-          if (!sink)
-            rounded(
+            const x = w * ((n + 0.5) / doors - 0.5)
+            box(
               g,
-              [w + 0.014, 0.045, d + 0.016],
-              [0, h - 0.0225, 0],
-              item.kind === 'cabinet' ? finish : pale,
-            )
-          if (item.fixture === 'cooktop') {
-            rounded(g, [w * 0.4, 0.012, d * 0.69], [0, h + 0.006, 0], screen)
-            for (const x of [-w * 0.105, w * 0.105]) {
-              const ring = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.003, 6, 24), dark)
-              ring.rotation.x = Math.PI / 2
-              ring.position.set(x, h + 0.018, 0)
-              g.add(ring)
-            }
-          } else if (sink) {
-            const countertopWidth = w + 0.014,
-              countertopDepth = d + 0.016,
-              topThickness = 0.045,
-              basinWidth = w * 0.68,
-              basinDepth = d * 0.64
-            // A single worktop with a real aperture avoids seams between four slabs.
-            const topShape = new THREE.Shape()
-            topShape.moveTo(-countertopWidth / 2, -countertopDepth / 2)
-            topShape.lineTo(countertopWidth / 2, -countertopDepth / 2)
-            topShape.lineTo(countertopWidth / 2, countertopDepth / 2)
-            topShape.lineTo(-countertopWidth / 2, countertopDepth / 2)
-            topShape.closePath()
-            const aperture = new THREE.Path()
-            aperture.moveTo(-basinWidth / 2, -basinDepth / 2)
-            aperture.lineTo(-basinWidth / 2, basinDepth / 2)
-            aperture.lineTo(basinWidth / 2, basinDepth / 2)
-            aperture.lineTo(basinWidth / 2, -basinDepth / 2)
-            aperture.closePath()
-            topShape.holes.push(aperture)
-            const worktop = shapeExtrusion(
-              g,
-              topShape,
-              topThickness - 0.004,
-              [0, h - 0.002, 0],
-              pale,
+              [w / doors - 0.005, bodyHeight - (recessed ? 0.046 : 0.01), 0.019],
+              [x, center, d / 2 + 0.0095],
+              finish,
+              0,
               0.002,
             )
-            worktop.rotation.x = Math.PI / 2
-
-            const rimThickness = 0.012,
-              rimY = h + 0.006
-            for (const z of [-1, 1])
-              box(
-                g,
-                [basinWidth + rimThickness * 2, rimThickness, rimThickness],
-                [0, rimY, z * (basinDepth / 2 + rimThickness / 2)],
-                steel,
-                0,
-                0.003,
-              )
-            for (const x of [-1, 1])
-              box(
-                g,
-                [rimThickness, rimThickness, basinDepth],
-                [x * (basinWidth / 2 + rimThickness / 2), rimY, 0],
-                steel,
-                0,
-                0.003,
-              )
-
-            const bowlDepth = Math.min(0.16, h * 0.19),
-              wallThickness = 0.024,
-              bowlWidth = basinWidth + rimThickness * 2,
-              bowlWidthDepth = basinDepth + rimThickness * 2,
-              bowlTopY = h + 0.001,
-              bowlBottomY = bowlTopY - bowlDepth,
-              bowlCenterY = (bowlTopY + bowlBottomY) / 2
-            box(
-              g,
-              [bowlWidth, bowlDepth, wallThickness],
-              [0, bowlCenterY, -bowlWidthDepth / 2 + wallThickness / 2],
-              steel,
-              0,
-              0.008,
-            )
-            box(
-              g,
-              [bowlWidth, bowlDepth, wallThickness],
-              [0, bowlCenterY, bowlWidthDepth / 2 - wallThickness / 2],
-              steel,
-              0,
-              0.008,
-            )
-            for (const x of [-1, 1])
-              box(
-                g,
-                [wallThickness, bowlDepth, bowlWidthDepth - wallThickness * 2],
-                [x * (bowlWidth / 2 - wallThickness / 2), bowlCenterY, 0],
-                steel,
-                0,
-                0.008,
-              )
-            const bowlBottom = bowlBottomY + 0.014
-            rounded(
-              g,
-              [bowlWidth - wallThickness * 2, 0.028, bowlWidthDepth - wallThickness * 2],
-              [0, bowlBottom, 0],
-              steel,
-            )
-            const drainRadius = Math.min(bowlWidth, bowlWidthDepth) * 0.085
-            const drain = new THREE.Mesh(
-              new THREE.CylinderGeometry(drainRadius, drainRadius * 0.9, 0.008, 24),
-              steel,
-            )
-            drain.position.set(0, bowlBottom + 0.018, 0)
-            drain.castShadow = true
-            g.add(drain)
-            const drainRing = new THREE.Mesh(
-              new THREE.TorusGeometry(drainRadius * 0.78, 0.0035, 8, 24),
-              steel,
-            )
-            drainRing.rotation.x = Math.PI / 2
-            drainRing.position.set(0, bowlBottom + 0.023, 0)
-            g.add(drainRing)
-
-            const faucetX = w * 0.28,
-              faucetBaseZ = -d * 0.41,
-              faucetTopY = h + 0.22
-            const faucetBase = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.027, 0.032, 0.012, 20),
-              steel,
-            )
-            faucetBase.position.set(faucetX, h + 0.006, faucetBaseZ)
-            faucetBase.castShadow = true
-            g.add(faucetBase)
-            const faucetCurve = new THREE.CatmullRomCurve3([
-              new THREE.Vector3(faucetX, h + 0.012, faucetBaseZ),
-              new THREE.Vector3(faucetX, h + 0.13, faucetBaseZ),
-              new THREE.Vector3(faucetX, faucetTopY, faucetBaseZ + d * 0.08),
-              new THREE.Vector3(faucetX, faucetTopY, faucetBaseZ + d * 0.18),
-            ])
-            const faucetNeck = new THREE.Mesh(
-              new THREE.TubeGeometry(faucetCurve, 16, 0.012, 8, false),
-              steel,
-            )
-            faucetNeck.castShadow = true
-            g.add(faucetNeck)
-            rod(
-              g,
-              [faucetX, faucetTopY, faucetBaseZ + d * 0.18],
-              [faucetX, faucetTopY, faucetBaseZ + d * 0.29],
-              0.012,
-              steel,
-            )
-            const handleX = faucetX - w * 0.1
-            rod(
-              g,
-              [handleX, h + 0.014, faucetBaseZ],
-              [handleX, h + 0.074, faucetBaseZ],
-              0.009,
-              steel,
-            )
-            sphere(g, [0.026, 0.018, 0.026], [handleX, h + 0.084, faucetBaseZ], steel)
-
-            // A dark shadow line under the worktop reads as the recessed cabinet pull.
-            box(g, [w * 0.92, 0.014, 0.018], [0, h - 0.052, d / 2 + 0.026], dark, 0, 0.004)
-          } else if (item.kind === 'basin') {
-            rounded(g, [w * 0.64, 0.018, d * 0.62], [0, h + 0.006, 0], dark)
-            rounded(g, [w * 0.54, 0.02, d * 0.5], [0, h + 0.016, 0], pale)
-            rod(g, [0, h + 0.01, -d * 0.34], [0, h + 0.18, -d * 0.34], 0.012, dark)
-            rod(g, [0, h + 0.18, -d * 0.34], [0, h + 0.18, -d * 0.15], 0.012, dark)
+          }
+          if (recessed) {
+            box(g, [w - 0.01, 0.021, 0.013], [0, h - 0.05, d / 2 + 0.007], dark)
+          }
+          if (item.fixture === 'cooktop') {
+            box(g, [w * 0.4, 0.022, d * 0.69], [0, h + 0.011, 0], screen, 0, 0.006)
+            for (const x of [-w * 0.105, w * 0.105]) {
+              const ring = new THREE.Mesh(new THREE.TorusGeometry(0.103, 0.008, 8, 32), dark)
+              ring.rotation.x = Math.PI / 2
+              ring.position.set(x, h + 0.047, 0)
+              g.add(ring)
+              rod(g, [x, h + 0.02, 0], [x, h + 0.049, 0], 0.058, dark)
+              for (let n = 0; n < 4; n++) {
+                const a = (n * Math.PI) / 2
+                box(
+                  g,
+                  [0.076, 0.043, 0.009],
+                  [x + 0.112 * Math.cos(a), h + 0.043, -0.112 * Math.sin(a)],
+                  dark,
+                  a,
+                )
+              }
+            }
           }
         }
+        batchStaticParts(g)
         g.traverse((node) => {
           if ((node as Three.Mesh).isMesh) pickable.push(node)
         })
@@ -2259,6 +2626,15 @@ export default function HomeModelScene(props: Props) {
               const panelSize = object.category === 'switches' ? displayWidth : 0.086
               const panelHeight = object.category === 'switches' ? displayHeight : panelSize
               const panelDepth = object.category === 'switches' ? displayDepth : 0.018
+              if (object.category === 'outlets')
+                supportingWall(
+                  roomWalls,
+                  point.x,
+                  point.z,
+                  physical.rotation.y,
+                  panelSize * panelCount,
+                  panelDepth,
+                )?.outlets.push(object)
               const panelSpacing = object.category === 'switches' ? 0 : 0.094
               const offset = ((panelCount - 1) * panelSpacing) / 2
               if (object.category === 'switches') {
@@ -2568,17 +2944,19 @@ export default function HomeModelScene(props: Props) {
       landingMarker.visible = false
       group.add(landingMarker)
       const clearLanding = () => {
+        const wasVisible = landingMarker.visible
         landingMarker.visible = false
         renderer.domElement.style.cursor = walking && latest.current.mode === 'home' ? 'grab' : ''
+        return wasVisible
       }
       const cancel = () => {
         const pointerId = pointerStart?.id
         pointerStart = lookLast = null
         dragged = false
-        clearLanding()
+        const changed = clearLanding()
         if (walking && pointerId !== undefined && renderer.domElement.hasPointerCapture(pointerId))
           renderer.domElement.releasePointerCapture(pointerId)
-        schedule()
+        if (changed) schedule()
       }
       const distanceToSegment = (x: number, z: number, a: number[], b: number[]) => {
         const dx = b[0] - a[0],
@@ -2619,6 +2997,34 @@ export default function HomeModelScene(props: Props) {
         )
           return false
         return true
+      }
+      const updateWallCut = (wall: (typeof roomWalls)[number], front?: boolean) => {
+        wall.front = front
+        const height =
+          front === undefined ? cut.constant : front ? roomFrontCut.constant : roomBackCut.constant
+        for (const cap of wall.caps) {
+          cap.mesh.visible =
+            latest.current.mode === 'home' && height > cap.bottom && height < cap.top - 0.001
+          cap.mesh.position.y = Math.min(height, cap.top) - 0.007
+        }
+        wall.group.traverse((object) => {
+          if (!(object instanceof THREE.Mesh)) return
+          const base = object.userData.wallFinish as Three.Material
+          object.material = front === undefined ? base : roomWallFinishes.get(base)![front ? 1 : 0]
+        })
+        if (focusedRoom) {
+          const state = latest.current
+          const selectedOutlet = wall.outlets.some(({ id }) => state.selected === `object:${id}`)
+          for (const outlet of wall.outlets)
+            if (outlet.rooms.includes(focusedRoom.id))
+              objectGroups.get(outlet.id)!.visible = state.furniture && (!front || selectedOutlet)
+          for (const unit of wall.attached) {
+            if (model.furniture[unit[0]].room !== focusedRoom.id) continue
+            const selected = unit.some((i) => state.selected === `furniture:${i}`)
+            for (const i of unit)
+              furnitureMeshes.get(i)!.visible = !front || selected || selectedOutlet
+          }
+        }
       }
       const render = () => {
         frame = 0
@@ -2662,7 +3068,44 @@ export default function HomeModelScene(props: Props) {
           }
           frame = requestAnimationFrame(render)
         }
-        if (latest.current.mode === 'home' && !walking) homeOcclusion.render()
+        if (focusedRoom) {
+          for (const wall of roomWalls) {
+            if (!wall.group.visible) continue
+            const front = isFrontWall(
+              camera.position.x - group.position.x,
+              camera.position.z - group.position.z,
+              wall,
+              focusedRoom.label,
+            )
+            if (front === wall.front) continue
+            updateWallCut(wall, front)
+            sun.shadow.needsUpdate = true
+          }
+        }
+        if (walking) {
+          // Only shade from the two strongest nearby openings. Taper the weaker
+          // light at a tie so switching rooms cannot pop a distant light on/off.
+          const eye = projected.copy(camera.position).sub(group.position)
+          for (const source of windows)
+            source.weight = source.span / (1 + source.position.distanceToSquared(eye))
+          windows.sort((a, b) => b.weight - a.weight)
+          skylights.forEach((light, i) => {
+            const source = windows[i]
+            light.intensity = 0
+            if (!source) return
+            const cutoff = windows[skylights.length]?.weight ?? 0
+            light.position.copy(source.position)
+            light.intensity = source.span * 3.7 * Math.min(1, (1 - cutoff / source.weight) * 2)
+            light.distance = source.span * 3.2
+          })
+        }
+        // Bound the reflection cost to a single visible mirror and prevent recursion.
+        const activeMirror =
+          walking && latest.current.mode === 'home'
+            ? mirrors.find(({ room }) => room === currentRoom)
+            : undefined
+        for (const mirror of mirrors) mirror.face.visible = mirror === activeMirror
+        if (latest.current.mode === 'home') homeOcclusion.render(walking)
         else renderer.render(scene, camera)
         if (!readyReported) {
           readyReported = true
@@ -2782,6 +3225,9 @@ export default function HomeModelScene(props: Props) {
           supplyLabel.style.left = `${Math.min(width - 60, Math.max(60, x))}px`
           supplyLabel.style.top = `${y - 24}px`
         }
+        placeRoomLabels(width, height)
+      }
+      const placeRoomLabels = (width: number, height: number) => {
         const occupied: { left: number; right: number; top: number; bottom: number }[] = []
         // Keep the selected room first; small rooms remain reachable in the room list.
         const relatedRooms = new Set(
@@ -2900,6 +3346,11 @@ export default function HomeModelScene(props: Props) {
                   : 1.05,
                 1.15,
               ]
+        if (focusedRoom) {
+          const [x, z] = roomViewCorner(model.furniture, focusedRoom.id)
+          angle[0] *= x
+          angle[2] *= z
+        }
         const direction = new THREE.Vector3(
           ...((top ? [0, 1, 0.028] : reverse ? angle.map((n, i) => (i === 1 ? n : -n)) : angle) as [
             number,
@@ -2918,20 +3369,15 @@ export default function HomeModelScene(props: Props) {
         controls.target
           .addScaledVector(right, (Math.min(...horizontal) + Math.max(...horizontal)) / 2)
           .addScaledVector(up, (Math.min(...vertical) + Math.max(...vertical)) / 2)
-        // Reserve the permanent toolbar in every pipe object view, including wide layouts.
-        // Temporary panels never change this fit or the canvas size.
+        // Only permanent controls affect a requested fit. Panels never resize the canvas.
         const objectRoute = latest.current.mode === 'pipes' && latest.current.view.kind === 'object'
-        const roomFocus = latest.current.mode === 'home' && latest.current.view.kind === 'focus'
-        const toolbar = objectRoute
-          ? (element
-              .closest(`.${styles.viewer}`)
-              ?.querySelector('[aria-label="预埋类别快速入口"]') ?? null)
-          : roomFocus
-            ? (element.closest(`.${styles.viewer}`)?.querySelector('[aria-label="查看模式"]') ??
-              null)
-            : null
-        const narrowRoute =
-          objectRoute && toolbar !== null && getComputedStyle(toolbar).display === 'grid'
+        const dock = root.querySelector('[data-model-actions]')
+        const categories = root.querySelector('[aria-label="预埋类别快速入口"]')
+        const toolbar =
+          categories ?? (dock || focusedRoom ? root.querySelector('[aria-label="查看模式"]') : null)
+        const centerScene = !!dock || (!!categories && !objectRoute)
+        const narrowPipes = !!categories && getComputedStyle(categories).display === 'grid'
+        const narrowRoute = objectRoute && narrowPipes
         const height = element.clientHeight
         const topSpace = Math.max(
           narrowRoute ? Math.min(252, height * 0.34) : 0,
@@ -2939,35 +3385,49 @@ export default function HomeModelScene(props: Props) {
             ? toolbar.getBoundingClientRect().bottom - element.getBoundingClientRect().top + 12
             : 0,
         )
-        const bottomSpace =
-          objectRoute || roomFocus ? Math.min(narrowRoute ? 116 : 64, height * 0.16) : 0
+        const bottomSpace = dock
+          ? element.getBoundingClientRect().bottom - dock.getBoundingClientRect().top
+          : categories || objectRoute || focusedRoom
+            ? Math.min(narrowRoute ? 116 : narrowPipes ? 76 : 64, height * 0.16)
+            : 0
         const verticalSpace = Math.max(0.35, (height - topSpace - bottomSpace) / height)
         const horizontalSpace = narrowRoute
           ? Math.max(0.5, (element.clientWidth - 64) / element.clientWidth)
-          : roomFocus && camera.aspect < 0.8
+          : focusedRoom && camera.aspect < 0.8
             ? 0.84
             : 0.94
         let distance = controls.minDistance
-        for (const source of points) {
+        const cameraPoints = points.map((source) => {
           const point = source.clone().sub(controls.target)
+          const x = point.dot(right) / (tangent * camera.aspect)
+          const y = point.dot(up) / tangent
+          const z = point.dot(direction)
           distance = Math.max(
             distance,
-            point.dot(direction) +
+            z +
               Math.max(
-                Math.abs(point.dot(right)) / (tangent * camera.aspect * horizontalSpace),
-                Math.abs(point.dot(up)) / (tangent * 0.9 * verticalSpace),
+                Math.abs(x) / horizontalSpace,
+                Math.abs(y) / (centerScene ? 0.9 : 0.9 * verticalSpace),
               ),
           )
+          return { y, z }
+        })
+        let offsetY = (bottomSpace - topSpace) / 2
+        if (centerScene) {
+          // Perspective pulls the near edge down. Center the projected silhouette
+          // between the header and dock, without adding unnecessary margins.
+          const midY = () => {
+            const heights = cameraPoints.map(({ y, z }) => y / (distance - z))
+            return (Math.max(...heights) + Math.min(...heights)) / 2
+          }
+          const limit = verticalSpace * (focusedRoom ? 0.87 : 0.94)
+          const center = THREE.MathUtils.clamp(midY(), -limit / 2, limit / 2)
+          for (const { y, z } of cameraPoints)
+            distance = Math.max(distance, z + Math.abs(y) / (limit + Math.sign(y) * center))
+          offsetY -= (midY() * height) / 2
         }
-        if (objectRoute || roomFocus)
-          camera.setViewOffset(
-            element.clientWidth,
-            height,
-            0,
-            (bottomSpace - topSpace) / 2,
-            element.clientWidth,
-            height,
-          )
+        if (objectRoute || focusedRoom || centerScene)
+          camera.setViewOffset(element.clientWidth, height, 0, offsetY, element.clientWidth, height)
         camera.position.copy(controls.target).addScaledVector(direction, distance)
       }
       const loadScanBase = async () => {
@@ -3050,17 +3510,30 @@ export default function HomeModelScene(props: Props) {
         const state = latest.current
         const indoor = state.view.kind === 'walk' || state.view.kind === 'photo'
         const home = state.mode === 'home'
+        // Changing the indoor viewpoint only moves the eye. The full-height walls
+        // and the directional light are stationary across rooms and photo resets.
+        const stayingIndoors = home && indoor && walking && ceilingGroup.visible
+        const furnitureChanged = furnitureGroup.visible !== state.furniture
+        let blockedFooting: [number, number] | undefined
+        if (stayingIndoors && furnitureChanged && state.view.serial === viewSerial) {
+          wasBlocked = false
+          state.onBlocked(false)
+          const x = camera.position.x - group.position.x
+          const z = camera.position.z - group.position.z
+          if (state.furniture && !passable(x, z)) blockedFooting = [x, z]
+        }
+        cut.constant = indoor || !home ? model.referenceHeight : state.wallCut
         focusedRoom =
           home && state.view.kind === 'focus'
             ? model.rooms.find((room) => room.id === state.view.room)
             : undefined
-        camera.fov = indoor ? 70 : home ? 32 : 38
-        camera.updateProjectionMatrix()
+        updateProjection()
         if (focusedRoom) {
           roomBackCut.constant = state.wallCut + 0.001
           const xs = focusedRoom.polygon.map(([x]) => x),
             zs = focusedRoom.polygon.map(([, z]) => z)
-          const margin = Math.max(...model.walls.map((wall) => wall.thickness)) / 2 + 0.025
+          // Room outlines describe the inner faces. Preserve the full wall and skirting.
+          const margin = Math.max(...model.walls.map((wall) => wall.thickness)) + 0.025
           roomSides[0].constant = -(Math.min(...xs) + group.position.x - margin)
           roomSides[1].constant = Math.max(...xs) + group.position.x + margin
           roomSides[2].constant = -(Math.min(...zs) + group.position.z - margin)
@@ -3101,31 +3574,22 @@ export default function HomeModelScene(props: Props) {
               )
             })
           }
-          const offset = focusedRoom
-            ? wall.midpoint.clone().sub(new THREE.Vector2(...focusedRoom.label))
-            : null
-          const outward = wall.normal.clone()
-          if (offset && outward.dot(offset) < 0) outward.negate()
-          // Keep the two back elevations; cut the viewer-facing elevations down to a plinth.
-          const front = outward.dot(new THREE.Vector2(0.75, 1.15)) > 0.15
-          wall.group.userData.focusCut = front ? roomFrontCut.constant : roomBackCut.constant
-          wall.group.traverse((object) => {
-            if (!(object instanceof THREE.Mesh)) return
-            const base = object.userData.wallFinish as Three.Material
-            object.material = focusedRoom ? roomWallFinishes.get(base)![front ? 1 : 0] : base
-          })
+          // Resolve front/back only after the camera has been positioned.
+          if (focusedRoom) wall.front = undefined
+          else updateWallCut(wall)
         }
         scene.environment = home ? studioLight.texture : null
-        scene.environmentIntensity = 0.18
+        scene.background = new THREE.Color(readColor(home && indoor ? 'sky' : 'background'))
+        scene.environmentIntensity = home && indoor ? 0.21 : 0.18
         renderer.toneMappingExposure = home ? 1 : 1.05
-        ambient.intensity = home ? (indoor ? 0.85 : 0.18) : 0.5
-        hemisphere.intensity = home ? 0.8 : 1.4
+        ambient.intensity = home ? (indoor ? 0.26 : 0.18) : 0.5
+        hemisphere.intensity = home ? (indoor ? 0.7 : 0.8) : 1.4
         hemisphere.groundColor.set(readColor(home ? 'ground-light' : 'trim'))
-        bounce.intensity = home && !indoor ? 0.3 : 0
+        bounce.intensity = home ? (indoor ? 0.15 : 0.3) : 0
         sun.position.set(...((home ? [-6, 10, 7] : [-5, 14, 7]) as [number, number, number]))
-        sun.intensity = home ? 2.5 : 2.2
-        sun.shadow.radius = home ? (focusedRoom ? 12 : 5) : 1
-        sun.shadow.intensity = home ? 0.75 : 1
+        sun.intensity = home ? (indoor ? 1.8 : 2.3) : 2.2
+        sun.shadow.radius = home ? (focusedRoom ? 16 : 8) : 1
+        sun.shadow.intensity = home ? (indoor ? 0.92 : 0.7) : 1
         sun.shadow.bias = home ? -0.00012 : 0
         sun.shadow.normalBias = home ? 0.009 : 0.04
         sun.updateMatrixWorld(true)
@@ -3151,7 +3615,7 @@ export default function HomeModelScene(props: Props) {
         shadowCamera.updateProjectionMatrix()
         // Orbiting does not move the house or its light; update shadows only on scene changes.
         sun.shadow.autoUpdate = !home
-        sun.shadow.needsUpdate = true
+        if (!stayingIndoors || furnitureChanged) sun.shadow.needsUpdate = true
         grounding.visible = home && !indoor
         clearLanding()
         if (state.mode !== 'home' || !indoor) relocationAnimation?.cancel()
@@ -3161,29 +3625,22 @@ export default function HomeModelScene(props: Props) {
             ? '三维室内场景，单击地面移动，拖动转头，也可使用 WASD、方向键或屏幕方向按钮移动'
             : '三维房屋场景，可拖动旋转、缩放或选择房间',
         )
-        cut.constant = indoor || state.mode === 'pipes' ? model.referenceHeight : state.wallCut
         if (state.mode === 'pipes' && !scanAttempted) void loadScanBase()
         if (scanBase) scanBase.visible = state.mode === 'pipes' && state.structure
         wallGroup.visible = state.mode === 'home' || (state.structure && !scanBase)
         ceilingGroup.visible = state.mode === 'home' && indoor
-        wallMaterial.opacity =
-          edgeMaterial.opacity =
-          trim.opacity =
-          blinds.opacity =
-          blindTapes.opacity =
-          wallTileMaterial.opacity =
-            state.mode === 'pipes' ? 0.12 : 1
-        wallMaterial.depthWrite =
-          edgeMaterial.depthWrite =
-          trim.depthWrite =
-          blinds.depthWrite =
-          blindTapes.depthWrite =
-          wallTileMaterial.depthWrite =
-            state.mode === 'home'
-        for (const cap of wallCaps) {
-          const height = focusedRoom ? (cap.wall.userData.focusCut as number) : cut.constant
-          cap.mesh.visible = home && height > cap.bottom && height < cap.top - 0.001
-          cap.mesh.position.y = Math.min(height, cap.top) - 0.007
+        downlights.visible = state.furniture
+        for (const surface of [
+          wallMaterial,
+          edgeMaterial,
+          trim,
+          blinds,
+          blindTapes,
+          wallTileMaterial,
+        ]) {
+          surface.opacity = home ? 1 : 0.12
+          surface.depthWrite = home
+          surface.transparent = !home
         }
         furnitureGroup.visible = state.mode === 'home' && state.furniture
         for (const [index, g] of furnitureMeshes) {
@@ -3198,9 +3655,18 @@ export default function HomeModelScene(props: Props) {
               'airConditioner',
               'hood',
             ].includes(item.kind) || (item.elevation ?? 0) >= 1.82
+          const aboveCut =
+            ['waterHeater', 'mirror', 'curtain'].includes(item.kind) &&
+            (item.elevation ?? 0) + item.size[2] > cut.constant
+          const active = state.selected === `furniture:${index}`
           g.visible =
             (!focusedRoom || item.room === focusedRoom.id) &&
-            (!topFixture || indoor || (!!focusedRoom && item.kind !== 'ceiling'))
+            (indoor ||
+              (item.kind !== 'ceiling' && (active || !!focusedRoom || (!topFixture && !aboveCut))))
+        }
+        for (const unit of overheadUnits) {
+          const active = state.selected === `furniture:${unit.index}`
+          unit.group.visible = indoor || !!focusedRoom || active || unit.top <= cut.constant
         }
         const selectedGroup = [...furnitureMeshes].find(
           ([index]) => state.selected === `furniture:${index}`,
@@ -3215,11 +3681,13 @@ export default function HomeModelScene(props: Props) {
           mesh.castShadow = home
           mesh.visible = home ? !focusedRoom || id === focusedRoom.id : !scanBase
           mesh.material.opacity = state.mode === 'pipes' ? 0.28 : 1
+          mesh.material.transparent = !home
           mesh.material.depthWrite = state.mode === 'home'
           mesh.material.emissive.set(
             state.selected === `room:${id}` ? readColor('highlight') : readColor('background'),
           )
-          mesh.material.emissiveIntensity = state.selected === `room:${id}` ? 0.12 : 0
+          mesh.material.emissiveIntensity =
+            state.selected === `room:${id}` ? (indoor || focusedRoom ? 0.025 : 0.12) : 0
         }
         const visibleIds = new Set(state.visibleObjects.map((item) => item.id))
         const primaryIds = new Set(
@@ -3335,12 +3803,15 @@ export default function HomeModelScene(props: Props) {
           mat.opacity = context ? 0.2 : 1
           mat.depthWrite = !context
         }
-        if (state.view.serial !== viewSerial) {
+        if (state.view.serial !== viewSerial || blockedFooting) {
           cancel()
           activePointers.clear()
           relocationAnimation?.cancel()
           viewSerial = state.view.serial
-          const room = model.rooms.find((item) => item.id === state.view.room)
+          const room = model.rooms.find(
+            (item) => item.id === (blockedFooting ? currentRoom : state.view.room),
+          )
+          const entering = indoor && !walking
           walking = indoor
           controls.enabled = !walking
           keys.clear()
@@ -3350,14 +3821,18 @@ export default function HomeModelScene(props: Props) {
           camera.clearViewOffset()
           camera.updateProjectionMatrix()
           if (walking) {
-            const viewpoint =
+            const photo =
               state.view.kind === 'photo'
                 ? model.viewpoints?.find((item) => item.id === state.view.viewpoint)
                 : undefined
             const target =
               room ??
-              (viewpoint ? model.rooms.find((item) => item.id === viewpoint.room) : undefined) ??
+              (photo ? model.rooms.find((item) => item.id === photo.room) : undefined) ??
               model.rooms[0]
+            const viewpoint =
+              !blockedFooting && state.view.kind === 'walk' && home
+                ? walkEntry(target, state.furniture ? model.furniture : [], passable)
+                : photo
             currentRoom = target.id
             let location: [number, number] | null = null
             const findLocation = (origin: [number, number]) => {
@@ -3369,10 +3844,15 @@ export default function HomeModelScene(props: Props) {
                 }
               }
             }
-            if (viewpoint && viewpoint.room === target.id)
+            if (blockedFooting) findLocation(blockedFooting)
+            else if (viewpoint && viewpoint.room === target.id)
               findLocation([viewpoint.position[0], viewpoint.position[2]])
             if (!location) findLocation(target.label)
-            if (viewpoint && viewpoint.room === target.id && location) {
+            if (blockedFooting && location) {
+              // Restore furniture around the visitor, keeping eye height and orientation.
+              camera.position.x = location[0] + group.position.x
+              camera.position.z = location[1] + group.position.z
+            } else if (viewpoint && viewpoint.room === target.id && location) {
               const cameraY = Math.min(
                 model.referenceHeight - 0.08,
                 Math.max(1.2, viewpoint.position[1]),
@@ -3401,7 +3881,8 @@ export default function HomeModelScene(props: Props) {
             }
             if (walking) {
               camera.rotation.set(pitch, yaw, 0, 'YXZ')
-              renderer.domElement.focus({ preventScroll: true })
+              if (entering || document.activeElement === document.body)
+                renderer.domElement.focus({ preventScroll: true })
             }
           } else if (
             state.view.kind === 'object' &&
@@ -3500,13 +3981,44 @@ export default function HomeModelScene(props: Props) {
         schedule()
       }
       refresh.current = update
+      requestFrame.current = schedule
+      refreshRoomLabels.current = () => {
+        // Labels are DOM overlays. Reuse the current projection without redrawing the house.
+        if (!readyReported || frame) return
+        const { width, height } = element.getBoundingClientRect()
+        placeRoomLabels(width, height)
+      }
+      function updateProjection() {
+        const { mode, view } = latest.current
+        const indoor = view.kind === 'walk' || view.kind === 'photo'
+        // Keep enough horizontal context on a portrait phone without a fisheye-like view.
+        camera.fov = indoor ? 70 : mode === 'home' ? 32 : 38
+        if (indoor && mode === 'home')
+          camera.fov = THREE.MathUtils.clamp(
+            THREE.MathUtils.radToDeg(2 * Math.atan(0.63 / camera.aspect)),
+            70,
+            94,
+          )
+        camera.updateProjectionMatrix()
+      }
+      let canvasWidth = 0,
+        canvasHeight = 0
       const resize = () => {
-        clearLanding()
         const { width, height } = element.getBoundingClientRect()
         if (!width || !height) return
-        camera.aspect = width / height
-        camera.updateProjectionMatrix()
         const pixelRatio = Math.min(window.devicePixelRatio, 2)
+        // ResizeObserver also reports the initial size, which has already been drawn.
+        if (
+          canvasWidth === width &&
+          canvasHeight === height &&
+          renderer.getPixelRatio() === pixelRatio
+        )
+          return
+        canvasWidth = width
+        canvasHeight = height
+        clearLanding()
+        camera.aspect = width / height
+        updateProjection()
         if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
         renderer.setSize(width, height)
         homeOcclusion.resize(width, height)
@@ -3531,7 +4043,6 @@ export default function HomeModelScene(props: Props) {
       }
       watchPixelRatio()
       themeObserver = new MutationObserver(() => {
-        scene.background = new THREE.Color(readColor('background'))
         for (const entry of roleMaterials) entry.material.color.set(readColor(entry.role))
         update()
       })
@@ -3661,8 +4172,8 @@ export default function HomeModelScene(props: Props) {
             !activePointers.size &&
             latest.current.mode === 'home'
           ) {
-            landingAt(event)
-            schedule()
+            const wasVisible = landingMarker.visible
+            if (landingAt(event) || wasVisible) schedule()
           }
           return
         }
@@ -3760,10 +4271,7 @@ export default function HomeModelScene(props: Props) {
       renderer.domElement.addEventListener(
         'pointerleave',
         () => {
-          if (!pointerStart) {
-            clearLanding()
-            schedule()
-          }
+          if (!pointerStart && clearLanding()) schedule()
         },
         { signal: events.signal },
       )
@@ -3800,11 +4308,15 @@ export default function HomeModelScene(props: Props) {
     props.wallCut,
     props.furniture,
     props.structure,
-    props.roomLabels,
-    props.showNarrowRoomLabels,
     props.view,
-    props.motion,
   ])
+  useEffect(() => {
+    refreshRoomLabels.current?.()
+  }, [props.roomLabels, props.showNarrowRoomLabels])
+  useEffect(() => {
+    // Walking uses the latest motion each frame and does not change the static shadow map.
+    if (props.motion) requestFrame.current?.()
+  }, [props.motion])
 
   return (
     <>

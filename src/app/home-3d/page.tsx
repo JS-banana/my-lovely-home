@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Metadata } from 'next'
+import Link from 'next/link'
+import HomeArtwork from '@/components/HomeArtwork'
 import PublicHomeModel from '@/components/PublicHomeModel'
 import { validatePublicModel } from '../../../scripts/lib/public-model.mjs'
 
@@ -70,6 +72,20 @@ export default function Home3D() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(pageJsonLd).replace(/</g, '\\u003c') }}
       />
       <h1 className="sr-only">{title}</h1>
+      <noscript>
+        <section className="share-hero share-tour-note">
+          <div>
+            <h2>先看看这个家</h2>
+            <p>开启 JavaScript 后就能在房间里漫游，也可以先读我们的设计与规划。</p>
+            <div className="share-actions">
+              <Link href="/#planning" className="share-tour-link">
+                阅读设计与规划
+              </Link>
+            </div>
+          </div>
+          <HomeArtwork scene="home" />
+        </section>
+      </noscript>
       <PublicHomeModel model={model} />
     </div>
   )
