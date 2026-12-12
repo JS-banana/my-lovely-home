@@ -58,8 +58,7 @@ body {
   font-weight: 500;
 }
 .share-nav .primary-link[aria-current] {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  color: var(--ink);
   font-weight: 700;
 }
 .share-nav .share-github {
@@ -103,9 +102,6 @@ body {
   line-height: 1.24;
   text-wrap: balance;
 }
-.share-hero h1 span {
-  color: var(--accent);
-}
 .share-hero p {
   color: var(--ink-2);
   max-width: 22em;
@@ -132,15 +128,15 @@ body {
   font-weight: 600;
 }
 .share-actions .share-tour-link {
-  background: var(--accent);
-  color: var(--surface);
+  background: var(--sun);
+  color: var(--sun-ink);
   padding-inline: var(--space-5);
 }
 .share-actions a:hover {
   background: var(--accent-soft);
 }
 .share-actions .share-tour-link:hover {
-  background: var(--accent-ink);
+  background: var(--sun-hover);
 }
 .share-hero-link {
   display: block;

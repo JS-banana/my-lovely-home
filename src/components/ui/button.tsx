@@ -8,7 +8,7 @@ import { cn } from './utils'
 
 const buttonVariants = cva(
   [
-    'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-ui border-2',
+    'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-ui border [&>svg]:shrink-0',
     'px-[var(--space-4)] py-[var(--space-2)] font-ui text-ui font-semibold',
     'outline-none transition-[transform,box-shadow,background-color,border-color,color] duration-150 ease-out',
     'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
@@ -19,14 +19,13 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary: [
-          'border-sun-ink bg-sun text-sun-ink shadow-ui-md',
-          'hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-ui-sm',
-          'active:translate-x-[2px] active:translate-y-[2px] active:shadow-none',
+          'border-transparent bg-sun text-sun-ink',
+          'hover:bg-[var(--sun-hover)] active:shadow-inner',
         ],
         secondary: [
-          'border-edge bg-surface text-ink-2 shadow-ui-sm',
+          'border-line bg-surface text-ink',
           'hover:border-line-strong hover:bg-surface-2 hover:text-ink',
-          'active:translate-x-px active:translate-y-px active:shadow-none',
+          'active:bg-surface-3',
           'aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-ink',
         ],
         ghost: [
@@ -36,7 +35,7 @@ const buttonVariants = cva(
           'aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-ink',
         ],
         outline: [
-          'border-edge bg-transparent text-ink',
+          'border-line bg-transparent text-ink',
           'hover:border-accent hover:bg-accent-soft hover:text-accent-ink',
           'active:bg-accent-soft',
           'aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-ink',

@@ -77,15 +77,22 @@
   font-weight: 700;
 }
 .publicRoot .modeSwitch button[aria-pressed='true'],
-.publicRoot .filters button[aria-pressed='true'],
+.publicRoot .filters button[aria-pressed='true'] {
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 700;
+}
+.modeSwitch button[aria-pressed='true'] svg {
+  color: var(--accent-ink);
+}
 .publicRoot .primary {
-  background: var(--accent);
-  color: var(--surface);
+  background: var(--sun);
+  color: var(--sun-ink);
   font-weight: 650;
 }
 .publicRoot .primary:hover {
-  background: var(--accent-ink);
-  color: var(--surface);
+  background: var(--sun-hover);
+  color: var(--sun-ink);
 }
 .publicRoot .clean {
   right: var(--inset);
