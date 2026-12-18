@@ -14,6 +14,12 @@ An interactive 3D home tour in the browser, paired with real-world notes on spat
 
 ![Isometric miniature AI mood illustration of the apartment showing the living room, dining area, kitchen, bedrooms, study, and balcony](public/artwork/home-miniature-2026-10-19.webp)
 
+## One-minute film
+
+https://github.com/user-attachments/assets/ed71df69-59d8-4668-8d42-7dbef15df35f
+
+*The Way Home* starts from a dark-blue utility blueprint, adds the floor, walls, and furniture one by one, and ends in the lit living room. AI-generated mood film; details differ from the actual furnishings.
+
 ## Highlights
 
 - **Explore the 3D home** from either side or from above, select a room to focus on it, then step inside. Drag to look around and click the floor or use `WASD`, the arrow keys, or the on-screen controls to move. Hide the controls and press `Esc` to bring them back without changing your view.
